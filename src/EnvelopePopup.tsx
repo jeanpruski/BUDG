@@ -4,6 +4,8 @@ import { ArrowDownLeft, CalendarDays, CheckCircle2, Pencil, Plus, Trash2, X, typ
 import { Budget, ScheduledExpense, allocationLabel, euro, keepsReserve } from "./domain";
 import type { Actions } from "./screens";
 import type { EnvelopeLine } from "./EnvelopeCard";
+import { EnvelopePaceDetails } from "./EnvelopePaceDetails";
+import type { EnvelopePace } from "./envelopePace";
 import { EnvelopeUsage } from "./EnvelopeUsage";
 import { EnvelopeExpenses } from "./EnvelopeExpenses";
 import { ScheduledExpenses } from "./ScheduledExpenses";
@@ -12,8 +14,8 @@ import { EnvelopeMonthClosing } from "./EnvelopeMonthClosing";
 import { BillClosing } from "./BillClosing";
 import "./envelope-popup.css";
 
-export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAvailableCents, scheduledExpenses = [], close, presentation }: {
-  scheduledExpenses?: ScheduledExpense[];
+export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAvailableCents, scheduledExpenses = [], close, presentation, pace }: {
+  scheduledExpenses?: ScheduledExpense[]; pace?: EnvelopePace | null;
   budget: Budget; line: EnvelopeLine; actions: Actions; readOnly: boolean; compact: boolean; potAvailableCents: number;
   close: () => void; presentation: { label: string; tone: string; Icon: LucideIcon };
 }) {
@@ -59,8 +61,9 @@ export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAva
       <section className="envelope-popup-hero" aria-label="Disponible et utilisation">
         <div className="envelope-popup-hero-top"><span>{budget.status === "CLOSED" ? "Solde de l’enveloppe à la clôture" : "Disponible dans l’enveloppe"}</span><span className="envelope-popup-status">{presentation.label}</span></div>
         <strong className={`envelope-popup-balance${line.available < 0 ? " is-negative" : ""}`}>{euro(line.available)}</strong>
-        <EnvelopeUsage name={line.name} spentCents={line.spent} capacityCents={line.capacity} scheduledCents={pendingCents} />
+        <EnvelopeUsage name={line.name} spentCents={line.spent} capacityCents={line.capacity} scheduledCents={pendingCents} pace={pace} />
       </section>
+      {pace && <EnvelopePaceDetails pace={pace} />}
       <div className="envelope-popup-columns">
         <div className="envelope-popup-main">
           <section className="envelope-popup-section">

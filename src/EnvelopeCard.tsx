@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Sprout, ReceiptText, ShoppingBag } from "lucide-react";
 import { Budget, ScheduledExpense, budgetSummary, envelopeMonthFinished, euro, keepsReserve, today } from "./domain";
 import type { Actions } from "./screens";
+import { useEnvelopePace } from "./EnvelopePaceDetails";
 import { EnvelopeUsage } from "./EnvelopeUsage";
 import { EnvelopePopup } from "./EnvelopePopup";
 import "./envelope-disclosure.css";
@@ -24,6 +25,7 @@ export function EnvelopeCard({ budget, line, actions, readOnly, compact, potAvai
   budget: Budget; line: EnvelopeLine; actions: Actions; readOnly: boolean; compact: boolean; potAvailableCents: number;
 }) {
   const [open, setOpen] = useState(false);
+  const pace = useEnvelopePace(budget, line);
   const { finished, label, tone, Icon } = envelopePresentation(line, budget);
   const pendingCents = scheduledExpenses.filter((entry) => entry.month === budget.id && entry.lineId === line.id).reduce((sum, entry) => sum + entry.amountCents, 0);
   const pending = pendingCents > 0;
@@ -37,9 +39,9 @@ export function EnvelopeCard({ budget, line, actions, readOnly, compact, potAvai
       <span className="envelope-amount"><strong className={line.available < 0 ? "text-red" : undefined}>{euro(line.available)}</strong>
         <span className="envelope-amount-caption">{budget.status === "CLOSED" ? "solde de l’enveloppe à la clôture" : "financés, encore disponibles"}</span>
         <span className="envelope-amount-caption-mobile">{budget.status === "CLOSED" ? "À la clôture" : "Disponible"}</span></span>
-      <EnvelopeUsage name={line.name} spentCents={line.spent} capacityCents={line.capacity} scheduledCents={pendingCents} showLabels={false} />
+      <EnvelopeUsage name={line.name} spentCents={line.spent} capacityCents={line.capacity} scheduledCents={pendingCents} showLabels={false} pace={pace} />
     </button>
     {open && <EnvelopePopup budget={budget} line={line} actions={actions} readOnly={readOnly} compact={compact}
-      potAvailableCents={potAvailableCents} scheduledExpenses={scheduledExpenses} close={() => setOpen(false)} presentation={{ label, tone, Icon }} />}
+      potAvailableCents={potAvailableCents} scheduledExpenses={scheduledExpenses} close={() => setOpen(false)} presentation={{ label, tone, Icon }} pace={pace} />}
   </article>;
 }
