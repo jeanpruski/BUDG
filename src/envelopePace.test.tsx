@@ -76,13 +76,15 @@ describe("rythme horaire des dépenses", () => {
     expect(legend).not.toContain("payés");
     expect(legend).not.toContain("Budget ");
   });
-  it("explique le repère, le signe de l’écart et l’heure de Paris dans le détail", () => {
+  it("affiche le repère et l’écart chiffrés dans un détail compact", () => {
     const html = renderToStaticMarkup(<EnvelopePaceDetails pace={envelopePace(budget, line, midpoint)!} />);
     expect(html).toContain("Votre rythme à cette heure");
-    expect(html).toContain(`${euro(2500)} au-dessus du rythme`);
+    expect(html).toContain(euro(30000));
+    expect(html).toContain(euro(32500));
     expect(html).toContain(`+${euro(2500)}`);
-    expect(html).toContain("l’heure de Paris");
+    expect(html).not.toContain("<p");
+    expect(html).not.toContain("<time");
     const within = renderToStaticMarkup(<EnvelopePaceDetails pace={envelopePace(budget, { ...line, spent: 27500 }, midpoint)!} />);
-    expect(within).toContain(`${euro(2500)} de marge sur le rythme`);
+    expect(within).toContain(euro(-2500));
   });
 });

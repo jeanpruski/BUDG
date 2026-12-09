@@ -123,10 +123,7 @@ dialog.envelope-popup {
 .envelope-pace-details dl > div { display: block; min-width: 0; padding: 0; border: 0; }
 .envelope-pace-details dt { color: #61715f; font-size: 11px; line-height: 1.5; margin-bottom: 5px; }
 .envelope-pace-details dd { margin: 0; color: #284a36; font-size: 20px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-.envelope-pace-details.is-ahead .envelope-pace-delta dd, .envelope-pace-details.is-ahead .envelope-pace-status { color: #a45b0e; }
-.envelope-pace-details .envelope-pace-status { margin: 14px 0 0; color: #3d7049; font-size: 12px; font-weight: 600; }
-.envelope-pace-details .envelope-pace-note { margin: 10px 0 0; color: #617260; font-size: 11px; line-height: 1.6; }
-.envelope-pace-details time { display: block; margin-top: 6px; color: #617260; font-size: 10px; }
+.envelope-pace-details.is-ahead .envelope-pace-delta dd { color: #a45b0e; }
 @media (max-width: 680px) {
   .envelope-pace-details { margin-top: 14px; }
   .envelope-pace-details dt { min-height: 33px; }

@@ -21,9 +21,6 @@ export function useEnvelopePace(budget: Pick<Budget, "id" | "status">, line: Par
   }, [enabled, budget.id]);
   return envelopePace(budget, line, new Date(now));
 }
-const timeFormat = new Intl.DateTimeFormat("fr-FR", {
-  timeZone: "Europe/Paris", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
-});
 export function EnvelopePaceDetails({ pace }: { pace: EnvelopePace }) {
   return <section className={`envelope-popup-section envelope-pace-details${pace.ahead ? " is-ahead" : ""}`} aria-label="Rythme des dépenses">
     <h3>Votre rythme à cette heure</h3>
@@ -32,9 +29,5 @@ export function EnvelopePaceDetails({ pace }: { pace: EnvelopePace }) {
       <div><dt>Déjà dépensé</dt><dd>{euro(pace.spentCents)}</dd></div>
       <div className="envelope-pace-delta"><dt>Écart</dt><dd>{pace.ahead ? "+" : ""}{euro(pace.deltaCents)}</dd></div>
     </dl>
-    <p className="envelope-pace-status">{pace.ahead ? `${euro(pace.deltaCents)} au-dessus du rythme` :
-      pace.deltaCents === 0 ? "Dans le rythme" : `${euro(-pace.deltaCents)} de marge sur le rythme`}</p>
-    <p className="envelope-pace-note">Calculé selon le temps écoulé dans le mois, à l’heure de Paris. Les paiements prévus restent hors dépenses enregistrées.</p>
-    <time dateTime={new Date(pace.calculatedAt).toISOString()}>Actualisé le {timeFormat.format(pace.calculatedAt)}</time>
   </section>;
 }

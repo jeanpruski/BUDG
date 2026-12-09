@@ -15,10 +15,6 @@
   transform: translate(-50%, -50%); border-radius: 2px;
   color: #27623f; background: currentColor; box-shadow: 0 0 0 1px #fff9;
 }
-.envelope-pace-marker::after {
-  content: ""; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
-  border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 3px solid currentColor;
-}
 .envelope-pace-marker.is-ahead { color: #b86406; }
 .envelope-popup-hero .envelope-pace-marker { height: 16px; color: #b7e5b3; box-shadow: 0 0 0 1px #163c30; }
 .envelope-popup-hero .envelope-pace-marker.is-ahead { color: #ffbf68; }
