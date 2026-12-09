@@ -118,14 +118,4 @@ dialog.envelope-popup {
   .envelope-popup[open], .envelope-popup::backdrop, .envelope-popup .envelope-popup-hero, .envelope-popup .envelope-popup-columns { animation: none; }
 }
 
-.envelope-pace-details { margin-top: 20px; }
-.envelope-pace-details dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
-.envelope-pace-details dl > div { display: block; min-width: 0; padding: 0; border: 0; }
-.envelope-pace-details dt { color: #61715f; font-size: 11px; line-height: 1.5; margin-bottom: 5px; }
-.envelope-pace-details dd { margin: 0; color: #284a36; font-size: 20px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-.envelope-pace-details.is-ahead .envelope-pace-delta dd { color: #a45b0e; }
-@media (max-width: 680px) {
-  .envelope-pace-details { margin-top: 14px; }
-  .envelope-pace-details dt { min-height: 33px; }
-  .envelope-pace-details dd { font-size: 17px; }
-}
+.envelope-popup-metrics .envelope-pace-delta.is-ahead dd { color: #b42318; font-weight: 700; }

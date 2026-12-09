@@ -21,13 +21,8 @@ export function useEnvelopePace(budget: Pick<Budget, "id" | "status">, line: Par
   }, [enabled, budget.id]);
   return envelopePace(budget, line, new Date(now));
 }
-export function EnvelopePaceDetails({ pace }: { pace: EnvelopePace }) {
-  return <section className={`envelope-popup-section envelope-pace-details${pace.ahead ? " is-ahead" : ""}`} aria-label="Rythme des dépenses">
-    <h3>Votre rythme à cette heure</h3>
-    <dl>
-      <div><dt>Repère conseillé</dt><dd>{euro(pace.referenceCents)}</dd></div>
-      <div><dt>Déjà dépensé</dt><dd>{euro(pace.spentCents)}</dd></div>
-      <div className="envelope-pace-delta"><dt>Écart</dt><dd>{pace.ahead ? "+" : ""}{euro(pace.deltaCents)}</dd></div>
-    </dl>
-  </section>;
+export function EnvelopePaceDelta({ pace }: { pace: EnvelopePace }) {
+  return <div className={`envelope-pace-delta${pace.ahead ? " is-ahead" : ""}`}>
+    <dt>Écart au rythme</dt><dd>{pace.ahead ? "+" : ""}{euro(pace.deltaCents)}</dd>
+  </div>;
 }

@@ -4,7 +4,7 @@ import { ArrowDownLeft, CalendarDays, CheckCircle2, Pencil, Plus, Trash2, X, typ
 import { Budget, ScheduledExpense, allocationLabel, euro, keepsReserve } from "./domain";
 import type { Actions } from "./screens";
 import type { EnvelopeLine } from "./EnvelopeCard";
-import { EnvelopePaceDetails } from "./EnvelopePaceDetails";
+import { EnvelopePaceDelta } from "./EnvelopePaceIndicator";
 import type { EnvelopePace } from "./envelopePace";
 import { EnvelopeUsage } from "./EnvelopeUsage";
 import { EnvelopeExpenses } from "./EnvelopeExpenses";
@@ -63,7 +63,6 @@ export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAva
         <strong className={`envelope-popup-balance${line.available < 0 ? " is-negative" : ""}`}>{euro(line.available)}</strong>
         <EnvelopeUsage name={line.name} spentCents={line.spent} capacityCents={line.capacity} scheduledCents={pendingCents} pace={pace} />
       </section>
-      {pace && <EnvelopePaceDetails pace={pace} />}
       <div className="envelope-popup-columns">
         <div className="envelope-popup-main">
           <section className="envelope-popup-section">
@@ -77,6 +76,7 @@ export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAva
               {line.potAddedCents > 0 && <div><dt>Ajouté depuis le pot</dt><dd>{euro(line.potAddedCents)}</dd></div>}
               {missing > 0 && <div className="is-warning"><dt>Encore à financer</dt><dd>{euro(missing)}</dd></div>}
               {line.remaining < 0 && <div className="is-warning"><dt>Dépassement du budget</dt><dd>{euro(-line.remaining)}</dd></div>}
+              {pace && <EnvelopePaceDelta pace={pace} />}
             </dl>
             {keepsReserve(line) && <p className="envelope-popup-reserve-note"><CheckCircle2 size={17} aria-hidden="true" />Le solde reste dans cette enveloppe. La prochaine provision reste due en totalité.</p>}
           </section>

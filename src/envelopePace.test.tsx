@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { envelopePace } from "./envelopePace";
-import { EnvelopePaceDetails } from "./EnvelopePaceDetails";
+import { EnvelopePaceDelta } from "./EnvelopePaceIndicator";
 import { EnvelopeCard } from "./EnvelopeCard";
 import { budgetSummary, euro } from "./domain";
 import { configureHousehold, initialState, saveExpense, saveLine, saveScheduledExpense } from "./store";
@@ -76,15 +76,15 @@ describe("rythme horaire des dépenses", () => {
     expect(legend).not.toContain("payés");
     expect(legend).not.toContain("Budget ");
   });
-  it("affiche le repère et l’écart chiffrés dans un détail compact", () => {
-    const html = renderToStaticMarkup(<EnvelopePaceDetails pace={envelopePace(budget, line, midpoint)!} />);
-    expect(html).toContain("Votre rythme à cette heure");
-    expect(html).toContain(euro(30000));
-    expect(html).toContain(euro(32500));
+  it("ajoute seulement l’écart aux chiffres du mois et signale les valeurs positives", () => {
+    const html = renderToStaticMarkup(<dl><EnvelopePaceDelta pace={envelopePace(budget, line, midpoint)!} /></dl>);
+    expect(html).toContain("Écart au rythme");
     expect(html).toContain(`+${euro(2500)}`);
-    expect(html).not.toContain("<p");
-    expect(html).not.toContain("<time");
-    const within = renderToStaticMarkup(<EnvelopePaceDetails pace={envelopePace(budget, { ...line, spent: 27500 }, midpoint)!} />);
+    expect(html).toContain('envelope-pace-delta is-ahead');
+    expect(html).not.toContain("Votre rythme à cette heure");
+    expect(html).not.toContain("Repère conseillé");
+    const within = renderToStaticMarkup(<dl><EnvelopePaceDelta pace={envelopePace(budget, { ...line, spent: 27500 }, midpoint)!} /></dl>);
     expect(within).toContain(euro(-2500));
+    expect(within).not.toContain("is-ahead");
   });
 });

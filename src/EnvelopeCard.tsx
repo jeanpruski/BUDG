@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Sprout, ReceiptText, ShoppingBag } from "lucide-react";
 import { Budget, ScheduledExpense, budgetSummary, envelopeMonthFinished, euro, keepsReserve, today } from "./domain";
 import type { Actions } from "./screens";
-import { useEnvelopePace } from "./EnvelopePaceDetails";
+import { useEnvelopePace } from "./EnvelopePaceIndicator";
 import { EnvelopeUsage } from "./EnvelopeUsage";
 import { EnvelopePopup } from "./EnvelopePopup";
 import "./envelope-disclosure.css";
