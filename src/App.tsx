@@ -1,3 +1,4 @@
+import { MonthProgress } from "./MonthProgress";
 import { AuthenticationGate, SessionControls } from "./auth";
 import { BrandMark } from "./BrandMark";
 import { BACKUP_WARNING_EVENT, RemoteUser, serverStorageMode } from "./remote";
@@ -142,11 +143,16 @@ const errorMessage = (error: unknown) =>
     : String(error);
 
 export default function App() {
-  return serverStorageMode ? (
-    <AuthenticationGate>
-      {(user, logout) => <BudgetApp key={`${user.id}:${user.role}`} user={user} logout={logout} />}
-    </AuthenticationGate>
-  ) : <BudgetApp />;
+  return (
+    <>
+      {serverStorageMode ? (
+        <AuthenticationGate>
+          {(user, logout) => <BudgetApp key={`${user.id}:${user.role}`} user={user} logout={logout} />}
+        </AuthenticationGate>
+      ) : <BudgetApp />}
+      <MonthProgress />
+    </>
+  );
 }
 function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void }) {
   const readOnly = user?.role === "viewer";

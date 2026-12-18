@@ -57,6 +57,8 @@ La **Vue d’ensemble** présente le **Solde réel du compte commun**, incluant 
 
 ### Paiements à venir
 
+Une barre de 5 px reste fixée sur toute la largeur au bas de l’écran, y compris dans les menus et les popups. Son dégradé vert sauge indique le temps écoulé dans le mois calendaire courant à Paris, indépendamment du mois budgétaire consulté. Le calcul tient compte des durées réelles des mois et des changements d’heure ; l’affichage s’actualise chaque minute et au retour dans l’app. Le survol, le focus clavier ou un toucher affichent la date, l’heure et le pourcentage. Cette indication ne crée ni paiement ni clôture mensuelle.
+
 Les cartes et leurs fiches utilisent la même barre : vert pour les sommes déjà payées, bleu hachuré pour les paiements prévus du mois, fond clair pour le budget restant. Les prévisions du mois prochain en sont exclues. Un dépassement prévu est indiqué séparément, sans étirer la barre au-delà de 100 %.
 
 **Courses** et **Sorties à deux** affichent un petit repère dans cette barre, sans agrandir la carte. Il correspond au budget total de l’enveloppe multiplié par la part du mois déjà écoulée : durée réelle du mois et heure de Paris, changements d’heure compris. Il passe à l’orange si les dépenses enregistrées dépassent le repère, sinon reste vert. Les paiements prévus ne comptent pas encore comme dépensés. La popup ajoute l’écart en euros à la fin de « Les chiffres du mois » : vert pour un écart négatif ou nul, rouge et en gras pour un écart positif. L’indication s’actualise chaque minute et au retour dans l’app ; elle concerne uniquement ces deux budgets à consommer ouverts, avec un budget positif, dans le mois courant. Aucun montant ni mouvement financier n’est créé ou modifié par ce calcul.
