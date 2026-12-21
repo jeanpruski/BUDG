@@ -627,7 +627,7 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
                 <>
                   {!desktopLayout && budgetActions}
                   <Envelopes state={state} budget={b} actions={actions} readOnly={readOnly} potAvailableCents={potSummary(state).availableCents} scheduledExpenses={state.scheduledExpenses} />
-                  <MonthClosing budget={b} actions={actions} readOnly={readOnly} />
+                  <MonthClosing state={state} budget={b} actions={actions} readOnly={readOnly} />
                 </>
               )}
               {view === "payments" && (
@@ -1066,8 +1066,9 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
               value={euro(summary.missingCents)}
             />
             <Metric
-              label="Réserves à conserver"
+              label="Réserves reportées au mois suivant"
               value={euro(summary.reservedCents)}
+              detail="L’argent reste sur son compte actuel, sans nouveau virement."
             />
           </div>
           {summary.unpaidBills.length > 0 && (

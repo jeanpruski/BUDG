@@ -1,11 +1,13 @@
-import { Budget, budgetSummary, euro } from "./domain";
+import { AppState, Budget, bankAccounts, budgetSummary, euro } from "./domain";
 import type { Actions } from "./screens";
 
 export function MonthClosing({
+  state,
   budget,
   actions,
   readOnly = false,
 }: {
+  state?: AppState;
   budget: Budget;
   actions: Actions;
   readOnly?: boolean;
@@ -13,6 +15,16 @@ export function MonthClosing({
   if (readOnly) return null;
   const summary = budgetSummary(budget);
   const closed = budget.status === "CLOSED";
+  const accounts = state?.budget.id === budget.id ? bankAccounts(state) : undefined;
+  const reminders = [summary.unpaidBills.length > 0
+    ? `${summary.unpaidBills.length} facture${summary.unpaidBills.length > 1 ? "s" : ""} à confirmer`
+    : "Aucune facture à confirmer"];
+  if (accounts) {
+    if (accounts.toPlaceCents > 0) reminders.push(`${euro(accounts.toPlaceCents)} de réserves à placer sur le livret`);
+    if (accounts.toReturnCents > 0) reminders.push(`${euro(accounts.toReturnCents)} à rapatrier sur le compte carte`);
+  } else if (summary.reservedCents > 0) {
+    reminders.push(`${euro(summary.reservedCents)} dans les réserves`);
+  }
   return (
     <div className="panel closing-panel">
       <div>
@@ -20,7 +32,7 @@ export function MonthClosing({
         <p>
           {closed
             ? "Le surplus reste dans votre pot commun. Vous pouvez préparer le mois suivant."
-            : `${summary.unpaidBills.length} facture(s) à confirmer · ${euro(summary.reservedCents)} à conserver dans les réserves`}
+            : reminders.join(" · ")}
         </p>
       </div>
       <button className="primary" onClick={closed ? actions.next : actions.close}>

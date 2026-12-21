@@ -1,3 +1,4 @@
+import { MonthClosing } from "./MonthClosing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountTransfer, AppState, accountBalance, bankAccounts, budgetSummary, potSummary, validateState } from "./domain";
@@ -135,4 +136,26 @@ describe("livret commun et virements confirmés", () => {
     const form = renderToStaticMarkup(<BankTransferForm state={before} direction="TO_SAVINGS" busy={false} submit={vi.fn()} />);
     expect(form).toContain('name="confirmed"'); expect(form).toContain('disabled=""');
   });
+  it("ne redemande pas de placer les réserves déjà transférées dans le récapitulatif de clôture", () => {
+    let s = setup();
+    for (const id of ["bill-a", "bill-b"]) s = saveLine(s, { id, name: id, kind: "FIXED", expenseGroup: "HOUSING", plannedCents: 1000 });
+    s = fund(s);
+    const render = () => renderToStaticMarkup(<MonthClosing state={s} budget={s.budget} actions={actions} />);
+    expect(render()).toContain("de réserves à placer sur le livret");
+    s = saveAccountTransfer(s, { id: "all-reserves", date: "2026-11-02", direction: "TO_SAVINGS", note: "Virement effectué",
+      allocations: [{ lineId: "tax", amountCents: 10000 }, { lineId: "holidays", amountCents: 20000 }] });
+    expect(render()).toContain("2 factures à confirmer");
+    expect(render()).not.toContain("réserves");
+    expect(render()).not.toContain("à placer");
+    expect(render()).not.toContain("à rapatrier");
+    const placed = s;
+    s = transfer(s, "partial-return", 3000, "TO_CHECKING", "tax", "2026-11-03");
+    expect(render()).toContain("30,00");
+    expect(render()).toContain("de réserves à placer sur le livret");
+    s = saveExpense(placed, { id: "expense-before-return", lineId: "tax", amountCents: 3000, date: "2026-11-03", description: "Débit" }, false);
+    expect(render()).toContain("à rapatrier sur le compte carte");
+    expect(render()).not.toContain("de réserves à placer");
+    expect(renderToStaticMarkup(<MonthClosing state={s} budget={s.budget} actions={actions} readOnly />)).toBe("");
+  });
+
 });
