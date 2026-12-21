@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import { validateState, type AppState } from "../src/domain";
+import { checkAccountTransferChanges } from "../src/bankTransfers";
 import { captureReportEmails } from "./reportQueue";
 
 export type PublicUser = { id: string; email: string; displayName: string; role: "editor" | "viewer" };
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-type AuditEntity = { type: "expense" | "payment" | "potExpense" | "potTransfer" | "billClosure" | "envelopeMonth" | "advancePayment" | "advanceUse" | "scheduledExpense"; month: string; id: string; value: unknown };
+type AuditEntity = { type: "expense" | "payment" | "potExpense" | "potTransfer" | "billClosure" | "envelopeMonth" | "advancePayment" | "advanceUse" | "scheduledExpense" | "accountTransfer"; month: string; id: string; value: unknown };
 export type MonthlyCaptureOptions = { timeZone?: string; now?: Date };
 type SaveOptions = MonthlyCaptureOptions & { allowHistoryRewrite?: boolean };
 function financialEntities(state: AppState | null): Map<string, AuditEntity> {
@@ -30,6 +31,7 @@ function financialEntities(state: AppState | null): Map<string, AuditEntity> {
   for (const value of state.advancePayments) add({ type: "advancePayment", month: value.receivedMonth, id: value.id, value });
   for (const value of state.advanceUses) add({ type: "advanceUse", month: value.month, id: value.id, value });
   for (const value of state.scheduledExpenses) add({ type: "scheduledExpense", month: value.month, id: value.id, value });
+  for (const value of state.accountTransfers) add({ type: "accountTransfer", month: value.month, id: value.id, value });
   return result;
 }
 export async function writeAudit(client: Pick<PoolClient, "query">, before: AppState | null, after: AppState, actor: PublicUser) {
@@ -67,6 +69,7 @@ export async function captureMonthlyArchives(
     const oldPot = before?.potExpenses.filter((expense) => expense.date.slice(0, 7) === month.id) || [];
     const nextPot = after.potExpenses.filter((expense) => expense.date.slice(0, 7) === month.id);
     const related = (state: AppState | null) => [
+      state?.accountTransfers.filter((entry) => entry.month === month.id) || [],
       state?.advancePayments.filter((payment) => payment.receivedMonth === month.id) || [],
       state?.advanceUses.filter((use) => use.month === month.id) || [],
       state?.scheduledExpenses.filter((entry) => entry.month === month.id || entry.createdMonth === month.id) || [],
@@ -118,6 +121,7 @@ function checkClosedPotMovements(before: AppState, after: AppState) {
       throw new ApiError(422, "Les mouvements d’un mois clôturé sont verrouillés. Utilisez une restauration explicite pour revenir à une sauvegarde.");
   }
   const ordered = (state: AppState) => new Map([
+    ...state.accountTransfers.map((entry) => [`account-transfer:${entry.id}`, entry.order] as const),
     ...state.potExpenses.map((entry) => [`pot:${entry.id}`, entry.order] as const),
     ...state.advanceUses.map((entry) => [`advance-use:${entry.id}`, entry.order] as const),
     ...[state.budget, ...state.archivedBudgets].flatMap((month) => month.potTransfers.map((entry) => [`transfer:${month.id}:${entry.id}`, entry.order] as const)),
@@ -182,10 +186,13 @@ export async function saveBudget(pool: Pool, raw: unknown, expectedRevision: num
     const row = current.rows[0];
     if (Number(row?.revision || 0) !== expectedRevision)
       throw new ApiError(409, "Le budget a changé sur un autre appareil. Rechargez-le avant de continuer.");
-    if (Number(row?.data.version) >= 8 && (raw as { version?: unknown }).version !== 10 && !options.allowHistoryRewrite)
+    if (Number(row?.data.version) >= 8 && (raw as { version?: unknown }).version !== 11 && !options.allowHistoryRewrite)
       throw new ApiError(409, "Une nouvelle version de BUDG est disponible. Rechargez la page avant de modifier le budget.");
     const before = row ? validateState(row.data) : null;
-    if (before && !options.allowHistoryRewrite) checkClosedPotMovements(before, next);
+    if (before && !options.allowHistoryRewrite) {
+      checkClosedPotMovements(before, next);
+      try { checkAccountTransferChanges(before, next); } catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Virement invalide."); }
+    }
     if (before) await client.query(
       "INSERT INTO budg_backups(id,revision,data) VALUES ($1,$2,$3::jsonb)",
       [randomUUID(), before.revision, JSON.stringify(before)],

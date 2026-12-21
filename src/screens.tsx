@@ -1,5 +1,5 @@
 import { HeroArt } from "./visuals";
-import { EnvelopeCard } from "./EnvelopeCard";
+import { EnvelopeCard, envelopePresentation } from "./EnvelopeCard";
 import { activeBillClosure } from "./BillClosing";
 import { HistoryJournal } from "./HistoryJournal";
 import { useState } from "react";
@@ -29,12 +29,14 @@ import {
   potSummary,
   accountBalance,
   budgetSummary,
-  envelopeMonthFinished,
+  bankAccounts,
   euro,
   today,
 } from "./domain";
 import { Empty, Metric, displayDate } from "./ui";
 export type Actions = {
+  accountTransfer?: (direction: "TO_SAVINGS" | "TO_CHECKING", lineId?: string) => void;
+  reverseAccountTransfer?: (id: string) => void;
   expense: (lineId?: string, expense?: Expense) => void;
   scheduledExpense?: (payment: ScheduledExpense, confirm?: boolean) => void;
   removeScheduledExpense?: (id: string) => void;
@@ -137,6 +139,7 @@ function envelopeDisplayOrder(line: BudgetLine) {
 }
 
 export function Envelopes({
+  state,
   budget,
   actions,
   readOnly = false,
@@ -145,6 +148,7 @@ export function Envelopes({
   scheduledExpenses = [],
 }: {
   scheduledExpenses?: ScheduledExpense[];
+  state?: AppState;
   budget: Budget;
   actions: Actions;
   readOnly?: boolean;
@@ -152,9 +156,10 @@ export function Envelopes({
   potAvailableCents?: number;
 }) {
   const summary = budgetSummary(budget);
+  const bank = state ? bankAccounts(state) : undefined;
   const pendingLines = new Set(scheduledExpenses.filter((entry) => entry.month === budget.id).map((entry) => entry.lineId));
   const statusOrder = (line: (typeof summary.lines)[number]) =>
-    line.billClosure || envelopeMonthFinished(line) ? 2 : pendingLines.has(line.id) ? 1 : 0;
+    envelopePresentation(line, budget, bank?.lines.find((position) => position.id === line.id)).finished ? 2 : pendingLines.has(line.id) ? 1 : 0;
   return (
     <>
       {(["DAILY_LIFE", "HOUSING"] as const).map((group) => (
@@ -181,7 +186,7 @@ export function Envelopes({
                 statusOrder(a) - statusOrder(b) ||
                 envelopeDisplayOrder(a) - envelopeDisplayOrder(b))
               .map((line) => <EnvelopeCard key={`${budget.id}:${line.id}`} budget={budget} line={line}
-                actions={actions} readOnly={readOnly} compact={compact} potAvailableCents={potAvailableCents} scheduledExpenses={scheduledExpenses.filter((entry) => entry.lineId === line.id)} />)}
+                bankPosition={bank?.lines.find((position) => position.id === line.id)} actions={actions} readOnly={readOnly} compact={compact} potAvailableCents={potAvailableCents} scheduledExpenses={scheduledExpenses.filter((entry) => entry.lineId === line.id)} />)}
           </div>
         </section>
       ))}

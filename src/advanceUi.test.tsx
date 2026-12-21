@@ -45,8 +45,8 @@ describe("interface des avances", () => {
   it("présente les deux soldes et distingue les destinations d’une utilisation", () => {
     const s = setup();
     const html = renderToStaticMarkup(<Dashboard state={s} />);
-    expect(html).toContain("Solde réel du compte commun");
-    expect(html).toContain("Solde hors avances");
+    expect(html).toContain("Compte commun avec carte");
+    expect(html).toContain("Compte carte hors avances");
     expect(html).toContain(euro(150000));
     expect(html).toContain(euro(100000));
     const form = renderToStaticMarkup(<AdvanceUseForm state={s} advanceId="early" busy={false} submit={vi.fn()} />);

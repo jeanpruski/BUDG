@@ -1,3 +1,5 @@
+import { BankTransferForm } from "./BankTransferForm";
+import { saveAccountTransfer, reverseAccountTransfer } from "./bankTransfers";
 import { MonthProgress } from "./MonthProgress";
 import { AuthenticationGate, SessionControls } from "./auth";
 import { BrandMark } from "./BrandMark";
@@ -108,6 +110,7 @@ type View =
   | "history"
   | "settings";
 type Dialog =
+  | { type: "accountTransfer"; direction: "TO_SAVINGS" | "TO_CHECKING"; lineId?: string }
   | { type: "line"; line?: BudgetLine; template?: BudgetLine }
   | { type: "lineAmount"; lineId: string }
   | { type: "trackingStart" }
@@ -354,6 +357,8 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
     reopenBill: (lineId) => open({ type: "billReopen", lineId }),
     next: () => open({ type: "monthlyIncome", mode: "open" }),
     potExpense: (expense) => open({ type: "potExpense", expense }),
+    accountTransfer: (direction, lineId) => open({ type: "accountTransfer", direction, lineId }),
+    reverseAccountTransfer: (id) => confirm("Annuler cette saisie de virement ?", "Cette correction sera conservée dans le journal. Aucun virement bancaire ne sera effectué. Utilisez-la uniquement si la saisie ne correspond pas au mouvement réel.", (s) => reverseAccountTransfer(s, id)),
     potTransfer: (lineId) => open({ type: "potTransfer", lineId }),
     removePotTransfer: (id) => confirm(
       "Annuler ce transfert ?",
@@ -617,11 +622,11 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
           ) : (
             <>
               {view === "budget" && <TrackingStartPanel state={state} readOnly={readOnly} open={() => open({ type: "trackingStart" })} />}
-              {view === "dashboard" && <Dashboard state={state} />}
+              {view === "dashboard" && <Dashboard state={state} actions={actions} readOnly={readOnly} />}
               {view === "budget" && (
                 <>
                   {!desktopLayout && budgetActions}
-                  <Envelopes budget={b} actions={actions} readOnly={readOnly} potAvailableCents={potSummary(state).availableCents} scheduledExpenses={state.scheduledExpenses} />
+                  <Envelopes state={state} budget={b} actions={actions} readOnly={readOnly} potAvailableCents={potSummary(state).availableCents} scheduledExpenses={state.scheduledExpenses} />
                   <MonthClosing budget={b} actions={actions} readOnly={readOnly} />
                 </>
               )}
@@ -1123,6 +1128,17 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
           </Modal>
         );
       })()}
+      {!readOnly && dialog?.type === "accountTransfer" && (
+        <Modal title={dialog.direction === "TO_SAVINGS" ? "Mettre de côté sur le livret" : "Rapatrier sur le compte carte"} close={closeDialog}>
+          {activeDialogError}
+          <BankTransferForm state={state} direction={dialog.direction} lineId={dialog.lineId} busy={busy} submit={(data) => attempt(() => {
+            if (data.get("confirmed") !== "on") throw new Error("Confirmez d’abord que le virement a été effectué dans la banque.");
+            const allocations = Array.from(data.entries()).filter(([key, value]) => key.startsWith("allocation:") && String(value).trim())
+              .map(([key, value]) => ({ lineId: key.slice(11), amountCents: parseMoney(value, true) })).filter((allocation) => allocation.amountCents > 0);
+            void submit((s) => saveAccountTransfer(s, { id: uid(), direction: dialog.direction, date: String(data.get("date")), note: String(data.get("note") ?? ""), allocations }), "Virement confirmé. Les soldes des deux comptes ont été mis à jour.");
+          })} />
+        </Modal>
+      )}
       {!readOnly && dialog?.type === "potTransfer" && (
         <Modal title="Alimenter depuis le pot commun" close={closeDialog}>
           {activeDialogError}

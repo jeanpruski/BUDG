@@ -118,8 +118,15 @@ const budgetSchema = z.object({
   closedOrder: z.number().int().nonnegative().safe(),
   closedAt: z.string().optional(),
 });
+const accountTransferSchema = z.object({
+  id, month: monthSchema, date: dateSchema,
+  direction: z.enum(["TO_SAVINGS", "TO_CHECKING"]),
+  allocations: z.array(z.object({ lineId: id, amountCents: money.positive() })).min(1),
+  note: z.string().trim().max(200), order,
+  reversalOf: id.optional(),
+});
 export const stateSchema = z.object({
-  version: z.literal(10),
+  version: z.literal(11),
   revision: z.number().int().nonnegative(),
   potSequence: z.number().int().nonnegative().safe(),
   configured: z.boolean(),
@@ -133,6 +140,7 @@ export const stateSchema = z.object({
   advancePayments: z.array(advancePaymentSchema).default([]),
   advanceUses: z.array(advanceUseSchema).default([]),
   scheduledExpenses: z.array(scheduledExpenseSchema).default([]),
+  accountTransfers: z.array(accountTransferSchema),
 });
 export type Member = z.infer<typeof memberSchema>;
 export type Share = z.infer<typeof shareSchema>;
@@ -148,6 +156,7 @@ export type Payment = z.infer<typeof paymentSchema>;
 export type AdvancePayment = z.infer<typeof advancePaymentSchema>;
 export type AdvanceUse = z.infer<typeof advanceUseSchema>;
 export type Budget = z.infer<typeof budgetSchema>;
+export type AccountTransfer = z.infer<typeof accountTransferSchema>;
 export type AppState = z.infer<typeof stateSchema>;
 export type AllocationType = BudgetLine["allocationType"];
 export type ExpenseGroup = BudgetLine["expenseGroup"];
@@ -524,7 +533,7 @@ export function nextPotOrder(state: AppState) {
     ...budget.potTransfers.map((transfer) => transfer.order),
     ...budget.billClosures.flatMap((closure) => [closure.order, closure.reopened?.order ?? 0]),
   ]);
-  const next = Math.max(state.potSequence, ...orders, ...state.potExpenses.map((expense) => expense.order), ...state.advanceUses.map((use) => use.order)) + 1;
+  const next = Math.max(state.potSequence, ...orders, ...state.potExpenses.map((expense) => expense.order), ...state.advanceUses.map((use) => use.order), ...state.accountTransfers.map((entry) => entry.order)) + 1;
   if (!Number.isSafeInteger(next)) throw new Error("Le journal des mouvements a atteint sa limite.");
   return next;
 }
@@ -574,12 +583,12 @@ function validateAdvances(state: AppState) {
 }
 
 function migrateState(raw: unknown): unknown {
-  if (raw && typeof raw === "object" && "version" in raw && [7, 8, 9].includes(Number(raw.version)))
-    return { ...raw, version: 10 };
+  if (raw && typeof raw === "object" && "version" in raw && [7, 8, 9, 10].includes(Number(raw.version)))
+    return { ...raw, version: 11, accountTransfers: [] };
   if (raw && typeof raw === "object" && "version" in raw && raw.version === 6) {
     const legacyTransfer = potTransferSchema.omit({ order: true });
     const legacyBudget = budgetSchema.omit({ billClosures: true, closedOrder: true }).extend({ potTransfers: z.array(legacyTransfer).default([]) });
-    const legacy = stateSchema.omit({ potSequence: true }).extend({
+    const legacy = stateSchema.omit({ potSequence: true, accountTransfers: true }).extend({
       version: z.literal(6), budget: legacyBudget, archivedBudgets: z.array(legacyBudget),
       potExpenses: z.array(potExpenseSchema.omit({ order: true })),
     }).parse(raw);
@@ -600,7 +609,7 @@ function migrateState(raw: unknown): unknown {
       }
       for (const expense of expenses.filter((entry) => entry.date.slice(0, 7) === month).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) expense.order = ++sequence;
     }
-    return { ...legacy, version: 10, potSequence: sequence, budget: budgets[0], archivedBudgets: budgets.slice(1), potExpenses: expenses };
+    return { ...legacy, version: 11, accountTransfers: [], potSequence: sequence, budget: budgets[0], archivedBudgets: budgets.slice(1), potExpenses: expenses };
   }
   if (
     !raw ||
@@ -611,7 +620,7 @@ function migrateState(raw: unknown): unknown {
     return raw;
   const legacyLineSchema = lineSchema.omit({ openingPotCents: true });
   const legacyBudgetSchema = budgetSchema.omit({ potTransfers: true, billClosures: true, closedOrder: true }).extend({ lines: z.array(legacyLineSchema) });
-  const legacy = stateSchema.omit({ potSequence: true })
+  const legacy = stateSchema.omit({ potSequence: true, accountTransfers: true })
     .extend({
       version: z.union([z.literal(3), z.literal(4), z.literal(5)]),
       budget: legacyBudgetSchema,
@@ -769,7 +778,7 @@ export function validateState(raw: unknown): AppState {
       );
     if (b.status === "CLOSED") {
       const summary = budgetSummary(b);
-      const lastMovement = Math.max(0, ...s.advanceUses.filter((use) => use.month === b.id).map((use) => use.order), ...b.potTransfers.map((transfer) => transfer.order),
+      const lastMovement = Math.max(0, ...s.accountTransfers.filter((entry) => entry.month === b.id).map((entry) => entry.order), ...s.advanceUses.filter((use) => use.month === b.id).map((use) => use.order), ...b.potTransfers.map((transfer) => transfer.order),
         ...b.billClosures.flatMap((closure) => [closure.order, closure.reopened?.order ?? 0]));
       if (!b.closedOrder || b.closedOrder <= lastMovement)
         throw new Error("L’ordre de clôture mensuelle est invalide.");
@@ -805,6 +814,7 @@ export function validateState(raw: unknown): AppState {
     if (previous && nextMonth(previous.id) !== budget.id)
       throw new Error("Un mois manque dans l’historique.");
     const monthOrders = [
+      ...s.accountTransfers.filter((entry) => entry.month === budget.id).map((entry) => entry.order),
       ...s.advanceUses.filter((use) => use.month === budget.id).map((use) => use.order),
       ...(budget.status === "CLOSED" ? [budget.closedOrder] : []),
       ...budget.potTransfers.map((transfer) => transfer.order),
@@ -848,6 +858,7 @@ export function validateState(raw: unknown): AppState {
       throw new Error("Un paiement prévu doit être confirmé ou annulé avant de terminer cette enveloppe.");
   }
   validateAdvances(s);
+  validateAccountTransfers(s);
   if (new Set(s.potExpenses.map((e) => e.id)).size !== s.potExpenses.length)
     throw new Error("Dépenses du pot commun dupliquées.");
   if (potSummary(s).availableCents < 0)
@@ -862,7 +873,8 @@ export function validateState(raw: unknown): AppState {
       ...(closure.reopened ? [{ order: closure.reopened.order, amount: -closure.amountCents }] : []),
     ]),
   ]).concat(s.potExpenses.map((expense) => ({ order: expense.order, amount: -expense.amountCents })),
-    s.advanceUses.map((use) => ({ order: use.order, amount: use.amountCents })));
+    s.advanceUses.map((use) => ({ order: use.order, amount: use.amountCents })),
+    s.accountTransfers.map((entry) => ({ order: entry.order, amount: 0 })));
   if (new Set(movements.map((movement) => movement.order)).size !== movements.length)
     throw new Error("Ordres des mouvements du pot commun dupliqués.");
   if (s.potSequence < Math.max(0, ...movements.map((movement) => movement.order)))
@@ -893,4 +905,64 @@ export function validateState(raw: unknown): AppState {
     if (datedAvailable < 0) throw new Error("Le pot commun n’était pas suffisamment alimenté à cette date.");
   }
   return s;
+}
+
+/** Confirmed bank movements only. The envelope budget and consolidated cash do not change. */
+export function savingsPositions(state: AppState, throughMonth = state.budget.id) {
+  const positions = new Map<string, number>();
+  for (const entry of state.accountTransfers.filter((entry) => entry.month <= throughMonth)) {
+    for (const allocation of entry.allocations) positions.set(allocation.lineId,
+      (positions.get(allocation.lineId) ?? 0) + (entry.direction === "TO_SAVINGS" ? 1 : -1) * allocation.amountCents);
+  }
+  return positions;
+}
+export function bankAccounts(state: AppState) {
+  const positions = savingsPositions(state);
+  const savingsCents = sum([...positions.values()]);
+  const totalCents = accountBalance(state);
+  const lines = budgetSummary(state.budget).lines.filter((line) => keepsReserve(line) || (positions.get(line.id) ?? 0) > 0).map((line) => {
+    const savedCents = positions.get(line.id) ?? 0;
+    const pendingCents = sum(state.scheduledExpenses.filter((entry) => entry.month === state.budget.id && entry.lineId === line.id).map((entry) => entry.amountCents));
+    const onCheckingCents = Math.max(0, line.available - savedCents);
+    const toPlaceCents = keepsReserve(line) ? Math.max(0, onCheckingCents - pendingCents) : 0;
+    const toReturnCents = Math.min(savedCents, Math.max(0, savedCents - Math.max(0, line.available), pendingCents - onCheckingCents));
+    const placed = envelopeFullyFunded(line) && pendingCents === 0 && toPlaceCents === 0 && toReturnCents === 0 && line.available > 0 && savedCents > 0;
+    return { id: line.id, name: line.name, availableCents: line.available, savedCents, onCheckingCents, toPlaceCents, toReturnCents, pendingCents, placed };
+  });
+  return { savingsCents, checkingCents: totalCents - savingsCents, totalCents, lines,
+    toPlaceCents: sum(lines.map((line) => line.toPlaceCents)), toReturnCents: sum(lines.map((line) => line.toReturnCents)) };
+}
+export type ReserveBankPosition = ReturnType<typeof bankAccounts>["lines"][number];
+
+function validateAccountTransfers(state: AppState) {
+  const entries = state.accountTransfers;
+  if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new Error("Virements bancaires dupliqués.");
+  const budgets = [state.budget, ...state.archivedBudgets];
+  const reversed = new Set<string>();
+  for (const entry of entries) {
+    const budget = budgets.find((budget) => budget.id === entry.month);
+    if (!budget || entry.date.slice(0, 7) !== entry.month || entry.date > today() ||
+        new Set(entry.allocations.map((allocation) => allocation.lineId)).size !== entry.allocations.length ||
+        entry.allocations.some((allocation) => !budget.lines.some((line) => line.id === allocation.lineId)))
+      throw new Error("Virement rattaché au mauvais mois, à une date future ou à une enveloppe inconnue.");
+    if (entry.reversalOf) {
+      const original = entries.find((candidate) => candidate.id === entry.reversalOf);
+      if (!original || original.reversalOf || reversed.has(original.id) || original.month !== entry.month || original.order >= entry.order || original.date > entry.date || original.direction === entry.direction ||
+          original.allocations.length !== entry.allocations.length || original.allocations.some((allocation) =>
+            !entry.allocations.some((candidate) => candidate.lineId === allocation.lineId && candidate.amountCents === allocation.amountCents)))
+        throw new Error("Annulation de virement incohérente.");
+      reversed.add(original.id);
+    }
+  }
+  for (const sorted of [ [...entries].sort((a, b) => a.order - b.order), [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order) ]) {
+    const available = new Map<string, number>();
+    for (const entry of sorted) for (const allocation of entry.allocations) {
+      const next = (available.get(allocation.lineId) ?? 0) + (entry.direction === "TO_SAVINGS" ? 1 : -1) * allocation.amountCents;
+      if (next < 0) throw new Error("Le livret ne contenait pas cette somme pour cette enveloppe avant le rapatriement.");
+      available.set(allocation.lineId, next);
+    }
+  }
+  const positions = savingsPositions(state);
+  if ([...positions].some(([id, amount]) => amount > 0 && !state.budget.lines.some((line) => line.id === id)))
+    throw new Error("Une enveloppe avec de l’argent sur le livret doit être conservée.");
 }

@@ -21,7 +21,7 @@ describe("interface en lecture seule", () => {
     const html = renderToStaticMarkup(<Dashboard state={state} />);
     expect(html).toContain("Répartition du mois");
     expect(html).toContain("Payé et réservé");
-    expect(html).toContain("Mis de côté ce mois");
+    expect(html).toContain("Réserves du mois");
     const buttons = html.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toContain('aria-pressed="true"');
@@ -48,7 +48,7 @@ describe("interface en lecture seule", () => {
     expect(financed).toContain(euro(10000));
     expect(financed).toContain(euro(7500));
     expect(unfunded).toBeDefined();
-    expect(unfunded!.split(euro(0))).toHaveLength(3);
+    expect(unfunded!.split(euro(0))).toHaveLength(4);
     expect(html).not.toMatch(/Ajouter une dépense|Enregistrer un versement|Clôturer cette facture|Rouvrir la facture|Alimenter depuis le pot commun/);
   });
   it("conserve la clôture et le mois suivant dans les enveloppes uniquement pour l’éditeur", () => {

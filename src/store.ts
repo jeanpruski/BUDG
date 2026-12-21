@@ -48,7 +48,7 @@ export function initialState(month = today().slice(0, 7)): AppState {
     ["vacances", "Vacances", "DAILY_LIFE", "RESERVE"],
   ] as const;
   return {
-    version: 10,
+    version: 11,
     revision: 0,
     potSequence: 0,
     configured: false,
@@ -88,6 +88,7 @@ export function initialState(month = today().slice(0, 7)): AppState {
     advancePayments: [],
     advanceUses: [],
     scheduledExpenses: [],
+    accountTransfers: [],
   };
 }
 export function membersForMonth(s: AppState, month: string): Member[] {
@@ -270,6 +271,7 @@ export function removeLineAmount(
 export function removeLine(s: AppState, id: string) {
   active(s);
   if (
+    s.accountTransfers.some((entry) => entry.allocations.some((allocation) => allocation.lineId === id)) ||
     s.budget.expenses.some((e) => e.lineId === id) ||
     s.scheduledExpenses.some((e) => e.lineId === id) ||
     s.budget.billClosures.some((closure) => closure.lineId === id) ||

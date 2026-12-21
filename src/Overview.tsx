@@ -1,6 +1,8 @@
+import { BankAccounts } from "./BankAccounts";
+import type { Actions } from "./screens";
 import { useState } from "react";
 import { ArrowDownLeft, Sprout, Wallet } from "lucide-react";
-import { AppState, euro } from "./domain";
+import { AppState, bankAccounts, euro } from "./domain";
 import { monthOverview } from "./monthOverview";
 import { Metric } from "./ui";
 import "./overview.css";
@@ -12,7 +14,8 @@ const categoryColors = {
   reserve: "#6c94b1",
 };
 
-export function Dashboard({ state }: { state: AppState }) {
+export function Dashboard({ state, actions, readOnly = false }: { state: AppState; actions?: Actions; readOnly?: boolean }) {
+  const accounts = bankAccounts(state);
   const [showReserves, setShowReserves] = useState(true);
   const overview = monthOverview(state);
   const provisions = overview.reserveProvisions;
@@ -33,6 +36,7 @@ export function Dashboard({ state }: { state: AppState }) {
 
   return (
     <div className="overview">
+      <BankAccounts state={state} actions={actions} readOnly={readOnly} />
       <div className="overview-monthly">
       <figure className="overview-spending" aria-labelledby="overview-spending-title">
         <figcaption className="overview-heading overview-chart-heading">
@@ -98,7 +102,7 @@ export function Dashboard({ state }: { state: AppState }) {
       <section className="overview-savings" aria-labelledby="overview-savings-title">
         <div className="overview-savings-heading">
           <Sprout size={20} aria-hidden="true" />
-          <h2 id="overview-savings-title">Mis de côté ce mois</h2>
+          <h2 id="overview-savings-title">Réserves du mois</h2>
         </div>
         <strong className="overview-savings-total">{euro(provisions.fundedCents)}</strong>
         <p className="overview-savings-note">Provisions financées par les versements de ce mois, hors reports et transferts du pot.</p>
@@ -108,7 +112,7 @@ export function Dashboard({ state }: { state: AppState }) {
             <tbody>{provisions.lines.map((line) => <tr key={line.id}>
               <th scope="row">{line.name}</th>
               <td className={euro(line.fundedCents).length > 12 ? "compact" : undefined}>{euro(line.fundedCents)}</td>
-              <td className={`${line.availableCents < 0 ? "text-red" : ""} ${euro(line.availableCents).length > 12 ? "compact" : ""}`.trim() || undefined}>{euro(line.availableCents)}</td>
+              <td className={`${line.availableCents < 0 ? "text-red" : ""} ${euro(line.availableCents).length > 12 ? "compact" : ""}`.trim() || undefined}>{euro(line.availableCents)}<small className="bank-note" style={{display:"block"}}>Livret : {euro(accounts.lines.find((position) => position.id === line.id)?.savedCents ?? 0)}</small></td>
             </tr>)}</tbody>
           </table>
         ) : (
@@ -121,19 +125,10 @@ export function Dashboard({ state }: { state: AppState }) {
       </section>
       </div>
       <div className="metrics overview-context overview-context-with-advances">
-        <Metric
-          icon={Wallet}
-          label="Solde réel du compte commun"
-          projection={overview.scheduledCents > 0 ? { label: "Après paiements prévus ce mois", value: euro(overview.projectedAccountBalanceCents), negative: overview.projectedAccountBalanceCents < 0 } : undefined}
-          detail={`Dont ${euro(overview.reservedAdvanceCents)} réservés pour le mois prochain`}
-          value={euro(overview.accountBalanceCents)}
-          tone={overview.accountBalanceCents < 0 ? "amber" : "green"}
-        />
-        <Metric icon={Wallet} label="Solde hors avances"
-          value={euro(overview.balanceExcludingAdvancesCents)}
-          projection={overview.scheduledCents > 0 ? { label: "Après paiements prévus ce mois", value: euro(overview.projectedBalanceExcludingAdvancesCents), negative: overview.projectedBalanceExcludingAdvancesCents < 0 } : undefined}
-          detail="Inclut les enveloppes et réserves du mois courant"
-          tone={overview.balanceExcludingAdvancesCents < 0 ? "amber" : "green"}
+        <Metric icon={Wallet} label="Compte carte hors avances"
+          value={euro(accounts.checkingCents - overview.reservedAdvanceCents)}
+          detail={`${euro(overview.reservedAdvanceCents)} réservés pour le mois prochain sur le compte carte`}
+          tone={accounts.checkingCents - overview.reservedAdvanceCents < 0 ? "amber" : "green"}
         />
         <Metric
           icon={ArrowDownLeft}

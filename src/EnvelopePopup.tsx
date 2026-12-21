@@ -1,7 +1,8 @@
+import { ReserveBankPanel } from "./BankAccounts";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDownLeft, CalendarDays, CheckCircle2, Pencil, Plus, Trash2, X, type LucideIcon } from "lucide-react";
-import { Budget, ScheduledExpense, allocationLabel, euro, keepsReserve } from "./domain";
+import { Budget, ReserveBankPosition, ScheduledExpense, allocationLabel, euro, keepsReserve } from "./domain";
 import type { Actions } from "./screens";
 import type { EnvelopeLine } from "./EnvelopeCard";
 import { EnvelopePaceDelta } from "./EnvelopePaceIndicator";
@@ -14,8 +15,8 @@ import { EnvelopeMonthClosing } from "./EnvelopeMonthClosing";
 import { BillClosing } from "./BillClosing";
 import "./envelope-popup.css";
 
-export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAvailableCents, scheduledExpenses = [], close, presentation, pace }: {
-  scheduledExpenses?: ScheduledExpense[]; pace?: EnvelopePace | null;
+export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAvailableCents, scheduledExpenses = [], close, presentation, pace, bankPosition }: {
+  bankPosition?: ReserveBankPosition; scheduledExpenses?: ScheduledExpense[]; pace?: EnvelopePace | null;
   budget: Budget; line: EnvelopeLine; actions: Actions; readOnly: boolean; compact: boolean; potAvailableCents: number;
   close: () => void; presentation: { label: string; tone: string; Icon: LucideIcon };
 }) {
@@ -76,6 +77,7 @@ export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAva
               {line.potAddedCents > 0 && <div><dt>Ajouté depuis le pot</dt><dd>{euro(line.potAddedCents)}</dd></div>}
               {missing > 0 && <div className="is-warning"><dt>Encore à financer</dt><dd>{euro(missing)}</dd></div>}
               {line.remaining < 0 && <div className="is-warning"><dt>Dépassement du budget</dt><dd>{euro(-line.remaining)}</dd></div>}
+              {bankPosition && <><div><dt>Sur le livret</dt><dd>{euro(bankPosition.savedCents)}</dd></div><div><dt>Sur le compte carte</dt><dd>{euro(bankPosition.onCheckingCents)}</dd></div></>}
               {pace && <EnvelopePaceDelta pace={pace} />}
             </dl>
             {keepsReserve(line) && <p className="envelope-popup-reserve-note"><CheckCircle2 size={17} aria-hidden="true" />Le solde reste dans cette enveloppe. La prochaine provision reste due en totalité.</p>}
@@ -96,11 +98,11 @@ export function EnvelopePopup({ budget, line, actions, readOnly, compact, potAva
               <button type="button" className="text-button" onClick={() => actions.line(line)}><Pencil size={15} aria-hidden="true" />Modifier</button>
               <button type="button" className="text-button danger" onClick={() => actions.removeLine(line.id)}><Trash2 size={15} aria-hidden="true" />Supprimer</button>
             </div>}
-            {!compact && <EnvelopeMonthClosing budget={budget} line={line} actions={actions} pendingCount={currentPlans.length} />}
+            {!compact && (bankPosition ? <ReserveBankPanel budget={budget} position={bankPosition} actions={actions} /> : <EnvelopeMonthClosing budget={budget} line={line} actions={actions} pendingCount={currentPlans.length} />)}
             {!compact && <BillClosing budget={budget} line={line} actions={actions} potAvailableCents={potAvailableCents} pendingCount={currentPlans.length} />}
           </section>}
           {!editable && !compact && <section className="envelope-popup-section"><h3>Suivi de l’enveloppe</h3>
-            <EnvelopeMonthClosing budget={budget} line={line} actions={actions} readOnly />
+            {bankPosition ? <ReserveBankPanel budget={budget} position={bankPosition} actions={actions} readOnly /> : <EnvelopeMonthClosing budget={budget} line={line} actions={actions} readOnly />}
             <BillClosing budget={budget} line={line} actions={actions} readOnly potAvailableCents={potAvailableCents} />
             <p className="envelope-popup-note">{readOnly ? "Votre compte permet de consulter cette enveloppe et ses paiements." : "Ce mois est clôturé. Les montants et les paiements sont conservés."}</p>
           </section>}
