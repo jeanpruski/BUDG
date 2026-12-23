@@ -1135,7 +1135,7 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
           <BankTransferForm state={state} direction={dialog.direction} lineId={dialog.lineId} busy={busy} submit={(data) => attempt(() => {
             if (data.get("confirmed") !== "on") throw new Error("Confirmez d’abord que le virement a été effectué dans la banque.");
             const allocations = Array.from(data.entries()).filter(([key, value]) => key.startsWith("allocation:") && String(value).trim())
-              .map(([key, value]) => ({ lineId: key.slice(11), amountCents: parseMoney(value, true) })).filter((allocation) => allocation.amountCents > 0);
+              .map(([key, value]) => ({ ...(key.slice(11).startsWith("advance:") ? { advanceId: key.slice(19) } : { lineId: key.slice(16) }), amountCents: parseMoney(value, true) })).filter((allocation) => allocation.amountCents > 0);
             void submit((s) => saveAccountTransfer(s, { id: uid(), direction: dialog.direction, date: String(data.get("date")), note: String(data.get("note") ?? ""), allocations }), "Virement confirmé. Les soldes des deux comptes ont été mis à jour.");
           })} />
         </Modal>

@@ -253,7 +253,7 @@ describe("réouverture et intégrité du journal", () => {
     for (const budget of [raw.budget, ...raw.archivedBudgets]) { delete budget.billClosures; delete budget.closedOrder; for (const transfer of budget.potTransfers) delete transfer.order; }
     for (const expense of raw.potExpenses) delete expense.order;
     const migrated = validateState(raw);
-    expect(migrated.version).toBe(11);
+    expect(migrated.version).toBe(12);
     expect(migrated.budget.billClosures).toEqual([]);
     expect(migrated.budget.lines[0].settled).toBe(true);
     expect(migrated.budget.closedPotCents).toBe(state.budget.closedPotCents);

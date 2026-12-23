@@ -113,7 +113,19 @@ Ces virements internes ne changent ni le disponible des enveloppes, ni le pot co
 
 Le bouton de report est réservé aux enveloppes gérées en réserve ; une facture ordinaire propose uniquement sa clôture vers le pot. Les reports de factures déjà constitués dans une version précédente restent protégés dans leur enveloppe jusqu’à leur consommation. Une facture retrouve son fonctionnement habituel au début du mois suivant l’épuisement de ce report.
 
-Exemple : 200 € provisionnés en novembre et aucun paiement donnent 200 € reportés. Décembre demande bien 1 000 € de nouveaux versements si sa provision prévue est 1 000 €, pour 1 200 € disponibles. Un paiement réel de 1 000 € laisse 200 € dans l’enveloppe. Les reports personnels et issus du pot gardent leur provenance, et les sauvegardes, rapports et archives conservent ce statut. Le format V11 reprend les budgets V3 à V10 avec un livret initial à zéro, sans inventer de dépense, de report, d’avance ou de virement ; les anciens clients doivent recharger la page avant d’enregistrer.
+Exemple : 200 € provisionnés en novembre et aucun paiement donnent 200 € reportés. Décembre demande bien 1 000 € de nouveaux versements si sa provision prévue est 1 000 €, pour 1 200 € disponibles. Un paiement réel de 1 000 € laisse 200 € dans l’enveloppe. Les reports personnels et issus du pot gardent leur provenance, et les sauvegardes, rapports et archives conservent ce statut. Le format V12 reprend les budgets V3 à V11 en conservant les virements de livret déjà enregistrés (livret initial à zéro pour les formats V3 à V10), sans inventer de dépense, de report, d’avance ou de virement ; les anciens clients doivent recharger la page avant d’enregistrer.
+
+## Avances du mois prochain sur le livret
+
+La **Vue d’ensemble** regroupe en tête le **Compte commun avec carte**, le **Compte carte hors avances** et le **Livret commun**. Le solde hors avances retire uniquement les avances encore sur le compte carte ; celles déjà sur le livret ne sont pas déduites une seconde fois. Le livret distingue les réserves existantes, les avances du mois prochain et les sommes à rapatrier pour le mois courant.
+
+**Virements à faire** indique les montants réellement financés à placer et les sommes à rapatrier pour les paiements. **Placer sur le livret** accepte un virement groupé comprenant des réserves et les avances des deux personnes, avec des montants partiels. La confirmation enregistre uniquement un virement déjà effectué dans la banque. Les droits du compte lecteur restent inchangés.
+
+La prévision **À l’ouverture de [mois suivant]** montre, parmi les avances déjà reçues et placées, la somme à rapatrier pour le compte carte et celle à garder pour les nouvelles provisions de réserve. Elle utilise les salaires, les répartitions et les montants programmés pour le mois suivant ; elle reste indicative jusqu’à son ouverture manuelle.
+
+À l’ouverture, une affectation interne du livret attribue la part des nouvelles réserves aux enveloppes financées, sans virement bancaire et sans modifier les contributions personnelles. Le reste des avances placées devient disponible à rapatrier. Le stock déjà accumulé dans les réserves reste en plus : il ne réduit pas la nouvelle provision mensuelle. Les placements partiels sont mutualisés sur le compte commun pour éviter des allers-retours inutiles entre les deux comptes.
+
+Exemple : 1 000 € d’avances de janvier sont placés en décembre. Si janvier prévoit 600 € de dépenses courantes et 400 € de réserves entièrement financées, BUDG proposera 600 € à rapatrier et affectera 400 € aux réserves sur le livret. Les anciennes réserves sont conservées en plus. Les placements, les retours et les affectations figurent dans les sauvegardes et le journal ; ils ne sont ni des dépenses ni de nouveaux revenus. Une avance utilisée avant son mois et toujours sur le livret fait apparaître le rapatriement nécessaire.
 
 ## Clôture et historique
 

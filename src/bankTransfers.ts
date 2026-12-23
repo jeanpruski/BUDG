@@ -1,4 +1,4 @@
-import { AccountTransfer, AppState, accountBalance, bankAccounts, budgetSummary, keepsReserve, nextPotOrder, today, validateState } from "./domain";
+import { AccountTransfer, AppState, accountBalance, bankAccounts, assignSavingsAtMonthOpen, nextMonth, stateSchema, budgetSummary, keepsReserve, nextPotOrder, today, validateState } from "./domain";
 import { uid } from "./store";
 
 /** Applied on both client and server: old bank entries are immutable; corrections append their inverse. */
@@ -7,6 +7,18 @@ export function checkAccountTransferChanges(before: AppState, after: AppState) {
   for (const old of before.accountTransfers) {
     if (!after.accountTransfers.some((entry) => entry.id === old.id && encode(entry) === encode(old)))
       throw new Error("Un virement confirmé est conservé. Annulez sa saisie pour le corriger.");
+  }
+  for (const old of before.savingsAssignments) {
+    if (!after.savingsAssignments.some((entry) => entry.id === old.id && JSON.stringify(entry) === JSON.stringify(old)))
+      throw new Error("Une affectation du livret enregistrée à l’ouverture du mois est conservée.");
+  }
+  const addedAssignments = after.savingsAssignments.filter((entry) => !before.savingsAssignments.some((old) => old.id === entry.id));
+  const opening = before.budget.status === "CLOSED" && after.budget.id === nextMonth(before.budget.id);
+  if (addedAssignments.length && !opening) throw new Error("Les réserves issues des avances sont affectées uniquement à l’ouverture du mois.");
+  if (opening) {
+    const expected = assignSavingsAtMonthOpen({ ...after, accountTransfers: before.accountTransfers, savingsAssignments: before.savingsAssignments, potSequence: before.potSequence });
+    const expectedAdded = expected.savingsAssignments.filter((entry) => !before.savingsAssignments.some((old) => old.id === entry.id));
+    if (JSON.stringify(addedAssignments) !== JSON.stringify(stateSchema.shape.savingsAssignments.parse(expectedAdded))) throw new Error("L’affectation des avances aux réserves ne correspond pas au financement du nouveau mois.");
   }
   let working = { ...after, accountTransfers: [...before.accountTransfers] };
   for (const entry of after.accountTransfers.filter((entry) => !before.accountTransfers.some((old) => old.id === entry.id)).sort((a, b) => a.order - b.order)) {
@@ -25,6 +37,14 @@ export function checkAccountTransferChanges(before: AppState, after: AppState) {
       };
       const datedLines = budgetSummary(datedBudget).lines;
       for (const allocation of entry.allocations) {
+        if (allocation.advanceId) {
+          const advance = after.advancePayments.find((advance) => advance.id === allocation.advanceId);
+          const position = positions.advances.find((advance) => advance.id === allocation.advanceId);
+          const datedAvailable = advance ? advance.amountCents - after.advanceUses.filter((use) => use.advanceId === advance.id && use.date <= entry.date).reduce((sum, use) => sum + use.amountCents, 0) : 0;
+          if (!advance || !position || advance.date > entry.date || allocation.amountCents > position.toPlaceCents || allocation.amountCents > datedAvailable - position.savedCents)
+            throw new Error("Ce montant dépasse l’avance reçue encore disponible à placer pour le mois prochain.");
+          continue;
+        }
         const line = after.budget.lines.find((line) => line.id === allocation.lineId);
         const position = positions.lines.find((line) => line.id === allocation.lineId);
         const availableAtDate = datedLines.find((line) => line.id === allocation.lineId)?.available ?? 0;

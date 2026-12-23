@@ -106,7 +106,7 @@ describe("paiements prévus", () => {
     expect(() => validateState({ ...s, scheduledExpenses: [...s.scheduledExpenses, s.scheduledExpenses[0]] })).toThrow(/dupliqués/);
     const legacy = { ...setup(), version: 9, scheduledExpenses: undefined };
     const migrated = validateState(legacy);
-    expect(migrated.version).toBe(11);
+    expect(migrated.version).toBe(12);
     expect(migrated.budget).toEqual(legacy.budget);
     expect(migrated.scheduledExpenses).toEqual([]);
   });

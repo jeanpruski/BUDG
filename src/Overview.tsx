@@ -1,10 +1,9 @@
 import { BankAccounts } from "./BankAccounts";
 import type { Actions } from "./screens";
 import { useState } from "react";
-import { ArrowDownLeft, Sprout, Wallet } from "lucide-react";
+import { Sprout } from "lucide-react";
 import { AppState, bankAccounts, euro } from "./domain";
 import { monthOverview } from "./monthOverview";
-import { Metric } from "./ui";
 import "./overview.css";
 
 const categoryColors = {
@@ -123,20 +122,6 @@ export function Dashboard({ state, actions, readOnly = false }: { state: AppStat
           <p>Avec les reports et les renforts du pot, après les dépenses.</p>
         </div>
       </section>
-      </div>
-      <div className="metrics overview-context overview-context-with-advances">
-        <Metric icon={Wallet} label="Compte carte hors avances"
-          value={euro(accounts.checkingCents - overview.reservedAdvanceCents)}
-          detail={`${euro(overview.reservedAdvanceCents)} réservés pour le mois prochain sur le compte carte`}
-          tone={accounts.checkingCents - overview.reservedAdvanceCents < 0 ? "amber" : "green"}
-        />
-        <Metric
-          icon={ArrowDownLeft}
-          label="Encore à verser ce mois"
-          value={euro(overview.missingCents)}
-          detail={overview.missingCents > 0 ? "Contributions et compléments attendus" : "Aucun versement attendu"}
-          tone={overview.missingCents > 0 ? "amber" : ""}
-        />
       </div>
     </div>
   );

@@ -20,7 +20,8 @@ export function MonthClosing({
     ? `${summary.unpaidBills.length} facture${summary.unpaidBills.length > 1 ? "s" : ""} à confirmer`
     : "Aucune facture à confirmer"];
   if (accounts) {
-    if (accounts.toPlaceCents > 0) reminders.push(`${euro(accounts.toPlaceCents)} de réserves à placer sur le livret`);
+    if (accounts.reserveToPlaceCents > 0) reminders.push(`${euro(accounts.reserveToPlaceCents)} de réserves à placer sur le livret`);
+    if (accounts.advanceToPlaceCents > 0) reminders.push(`${euro(accounts.advanceToPlaceCents)} d’avances à placer sur le livret`);
     if (accounts.toReturnCents > 0) reminders.push(`${euro(accounts.toReturnCents)} à rapatrier sur le compte carte`);
   } else if (summary.reservedCents > 0) {
     reminders.push(`${euro(summary.reservedCents)} dans les réserves`);

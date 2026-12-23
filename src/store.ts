@@ -22,6 +22,7 @@ import {
   monthSchema,
   nextMonth,
   nextPotOrder,
+  assignSavingsAtMonthOpen,
   sharesFor,
   today,
   validateState,
@@ -48,7 +49,7 @@ export function initialState(month = today().slice(0, 7)): AppState {
     ["vacances", "Vacances", "DAILY_LIFE", "RESERVE"],
   ] as const;
   return {
-    version: 11,
+    version: 12,
     revision: 0,
     potSequence: 0,
     configured: false,
@@ -89,6 +90,7 @@ export function initialState(month = today().slice(0, 7)): AppState {
     advanceUses: [],
     scheduledExpenses: [],
     accountTransfers: [],
+    savingsAssignments: [],
   };
 }
 export function membersForMonth(s: AppState, month: string): Member[] {
@@ -535,6 +537,7 @@ export function removeAdvancePayment(s: AppState, id: string) {
   active(s);
   const payment = s.advancePayments.find((entry) => entry.id === id);
   if (!payment || payment.receivedMonth !== s.budget.id) throw new Error("Cette avance appartient à un mois clôturé.");
+  if (s.accountTransfers.some((entry) => entry.allocations.some((allocation) => allocation.advanceId === id)) || s.savingsAssignments.some((entry) => entry.advanceId === id)) throw new Error("Cette avance a des virements enregistrés. Son historique doit être conservé.");
   if (s.advanceUses.some((use) => use.advanceId === id)) throw new Error("Rendez d’abord l’argent utilisé à cette avance avant de la supprimer.");
   return validateState({ ...s, advancePayments: s.advancePayments.filter((entry) => entry.id !== id) });
 }
@@ -562,7 +565,7 @@ export function startNextMonth(s: AppState) {
   const month = nextMonth(s.budget.id);
   const members = membersForMonth(s, month);
   const summary = budgetSummary(s.budget);
-  return validateState({
+  return validateState(assignSavingsAtMonthOpen({
     ...s,
     archivedBudgets: [...s.archivedBudgets, s.budget],
     budget: {
@@ -600,7 +603,7 @@ export function startNextMonth(s: AppState) {
       closedPotCents: 0,
       closedOrder: 0,
     },
-  });
+  }));
 }
 export function savePotExpense(s: AppState, input: Omit<PotExpense, "order"> & { order?: number }) {
   const previous = s.potExpenses.find((entry) => entry.id === input.id);

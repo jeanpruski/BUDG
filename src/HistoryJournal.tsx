@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { AppState, euro, monthLabel } from "./domain";
+import { AppState, bankAllocationKey, bankAllocationLabel, euro, monthLabel } from "./domain";
 import { displayDate } from "./ui";
 import "./history-journal.css";
 
@@ -81,13 +81,19 @@ export function historyJournalEntries(state: AppState): HistoryJournalEntry[] {
   for (const transfer of state.accountTransfers) {
     const budget = budgets.find((budget) => budget.id === transfer.month)!;
     for (const allocation of transfer.allocations) entries.push({
-      id: `bank:${transfer.id}:${allocation.lineId}`, date: transfer.date, month: transfer.month,
-      monthLabel: budget.label, envelopeKey: `envelope:${allocation.lineId}`,
-      envelopeLabel: budget.lines.find((line) => line.id === allocation.lineId)?.name || "Ancienne enveloppe",
+      id: `bank:${transfer.id}:${bankAllocationKey(allocation)}`, date: transfer.date, month: transfer.month,
+      monthLabel: budget.label, envelopeKey: allocation.advanceId ? `advance:${allocation.advanceId}` : `envelope:${allocation.lineId}`,
+      envelopeLabel: bankAllocationLabel(state, allocation, transfer.month),
       description: `${transfer.direction === "TO_SAVINGS" ? "Compte carte → Livret" : "Livret → Compte carte"}${transfer.note ? ` · ${transfer.note}` : ""}`,
       amountCents: allocation.amountCents, source: "bankTransfer",
     });
   }
+  for (const assignment of state.savingsAssignments) for (const allocation of assignment.allocations) entries.push({
+    id: `savings-assignment:${assignment.id}:${allocation.lineId}`, date: assignment.date, month: assignment.month,
+    monthLabel: monthLabels.get(assignment.month) || monthLabel(assignment.month), envelopeKey: `envelope:${allocation.lineId}`,
+    envelopeLabel: bankAllocationLabel(state, allocation, assignment.month),
+    description: "Avance affectée à la réserve sur le livret · aucun virement bancaire", amountCents: allocation.amountCents, source: "bankTransfer",
+  });
   return entries.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
 }
 

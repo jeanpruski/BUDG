@@ -208,7 +208,7 @@ describe("comptes rendus mensuels par email", () => {
     const before = JSON.stringify(legacy);
     const report = await renderMonthlyReport(legacy, "monthly");
     const state = validateState(JSON.parse(report.attachments.find((attachment) => attachment.filename.startsWith("budget-"))!.content.toString()));
-    expect(state.version).toBe(11);
+    expect(state.version).toBe(12);
     expect(state.budget.potTransfers).toEqual([]);
     expect(state.budget.lines.every((line) => line.openingPotCents === 0)).toBe(true);
     expect(monthlyReportData(legacy).potBalanceCents).toBe(47655);
@@ -334,7 +334,7 @@ describe("comptes rendus mensuels par email", () => {
     expect(data.potBalanceCents).toBe(5000);
     expect(data.spentCents).toBe(0);
     const report = await renderMonthlyReport(snapshot(s), "monthly");
-    expect(report.html).toContain("Solde hors avances");
+    expect(report.html).toContain("Compte carte hors avances");
     expect(report.text).toContain(euro(45000));
     expect(report.attachments.find(file => file.filename.endsWith('.pdf'))?.content.subarray(0, 4).toString()).toBe("%PDF");
     const reopened = startNextMonth(closeMonth(s));
@@ -385,5 +385,27 @@ describe("livret dans les rapports", () => {
     const historical = monthlyReportData(snapshot(state, "2026-08"));
     expect(historical).toMatchObject({ savingsCents: 6000, checkingCents: 4000, accountBalanceCents: 10000 });
     expect(historical.operations.some((operation) => operation.id.includes("september"))).toBe(false);
+  });
+});
+
+
+describe("avances placées dans les rapports", () => {
+  it("inclut les avances dans le solde du livret sans les confondre avec des réserves ou des dépenses", async () => {
+    let state = fund(envelope(setup(), "Taxe foncière", 10000, "HOUSING", "RESERVE"));
+    for (const [i, member] of state.members.entries()) state = saveAdvancePayment(state, { id: `advance-${i}`, memberId: member.id, receivedMonth: "2026-08", month: "2026-09", amountCents: i === 0 ? 6000 : 4000, date: "2026-08-23", note: "Septembre" });
+    state = saveAccountTransfer(state, { id: "advances", date: "2026-08-23", direction: "TO_SAVINGS", allocations: [{ advanceId: "advance-0", amountCents: 6000 }, { advanceId: "advance-1", amountCents: 4000 }], note: "" });
+    const august = monthlyReportData(snapshot(state));
+    expect(august).toMatchObject({ savingsCents: 10000, checkingCents: 10000, accountBalanceCents: 20000, spentCents: 0, futureSavingsCents: 10000, checkingExcludingAdvancesCents: 10000 });
+    expect(august.operations.some((operation) => operation.description.includes("Avance pour septembre"))).toBe(true);
+    state = startNextMonth(closeMonth(state));
+    const september = monthlyReportData(snapshot(state));
+    expect(september).toMatchObject({ savingsCents: 10000, checkingCents: 10000, spentCents: 0 });
+    expect(september.operations.some((operation) => operation.type === "Affectation sur le livret" && operation.internal)).toBe(true);
+    const historical = monthlyReportData(snapshot(state, "2026-08"));
+    expect(historical.operations.some((operation) => operation.type === "Affectation sur le livret")).toBe(false);
+    const report = await renderMonthlyReport(snapshot(state), "monthly");
+    const backup = validateState(JSON.parse(report.attachments.find((attachment) => attachment.filename === "budget-2026-09.json")!.content.toString()));
+    expect(backup.savingsAssignments).toEqual(state.savingsAssignments);
+    expect(backup.accountTransfers).toEqual(state.accountTransfers);
   });
 });
