@@ -21,6 +21,7 @@ export function MonthClosing({
     : "Aucune facture à confirmer"];
   if (accounts) {
     if (accounts.reserveToPlaceCents > 0) reminders.push(`${euro(accounts.reserveToPlaceCents)} de réserves à placer sur le livret`);
+    if (accounts.pot.toPlaceCents > 0) reminders.push(`${euro(accounts.pot.toPlaceCents)} de pot commun à placer sur le livret`);
     if (accounts.advanceToPlaceCents > 0) reminders.push(`${euro(accounts.advanceToPlaceCents)} d’avances à placer sur le livret`);
     if (accounts.toReturnCents > 0) reminders.push(`${euro(accounts.toReturnCents)} à rapatrier sur le compte carte`);
   } else if (summary.reservedCents > 0) {

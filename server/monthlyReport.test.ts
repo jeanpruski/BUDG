@@ -1,3 +1,4 @@
+import { savePotIncome } from "../src/store";
 import { saveAccountTransfer } from "../src/bankTransfers";
 import { describe, expect, it } from "vitest";
 import { budgetSummary, euro, validateState, type AppState } from "../src/domain";
@@ -208,7 +209,7 @@ describe("comptes rendus mensuels par email", () => {
     const before = JSON.stringify(legacy);
     const report = await renderMonthlyReport(legacy, "monthly");
     const state = validateState(JSON.parse(report.attachments.find((attachment) => attachment.filename.startsWith("budget-"))!.content.toString()));
-    expect(state.version).toBe(12);
+    expect(state.version).toBe(13);
     expect(state.budget.potTransfers).toEqual([]);
     expect(state.budget.lines.every((line) => line.openingPotCents === 0)).toBe(true);
     expect(monthlyReportData(legacy).potBalanceCents).toBe(47655);
@@ -407,5 +408,26 @@ describe("avances placées dans les rapports", () => {
     const backup = validateState(JSON.parse(report.attachments.find((attachment) => attachment.filename === "budget-2026-09.json")!.content.toString()));
     expect(backup.savingsAssignments).toEqual(state.savingsAssignments);
     expect(backup.accountTransfers).toEqual(state.accountTransfers);
+  });
+});
+
+
+describe("entrées exceptionnelles dans les comptes rendus", () => {
+  it("sépare les remboursements, les contributions et les virements sans doubler les soldes", async () => {
+    const before = fund(envelope(setup(), "Courses", 10000, "DAILY_LIFE"));
+    let state = savePotIncome(before, { id: "notary-a", date: "2026-08-26", amountCents: 50123, description: "Notaire · premier virement" });
+    state = savePotIncome(state, { id: "notary-b", date: "2026-08-27", amountCents: 49877, description: "Notaire · second virement" });
+    state = saveAccountTransfer(state, { id: "place-pot", date: "2026-08-27", direction: "TO_SAVINGS", allocations: [{ pot: true, amountCents: 100000 }], note: "" });
+    const data = monthlyReportData(snapshot(state));
+    expect(data).toMatchObject({ exceptionalIncomeCents: 100000, receivedCents: 10000, spentCents: 0, potBalanceCents: 100000, accountBalanceCents: 110000, checkingCents: 10000, savingsCents: 100000 });
+    expect(data.operations.filter((entry) => entry.type === "Entrée exceptionnelle · Pot commun")).toHaveLength(2);
+    const report = await renderMonthlyReport(snapshot(state), "monthly");
+    expect(report.html).toContain("Entrées exceptionnelles dans le pot");
+    expect(report.text).toContain("premier virement"); expect(report.text).toContain("second virement");
+    const backup = validateState(JSON.parse(report.attachments.find((entry) => entry.filename === "budget-2026-08.json")!.content.toString()));
+    expect(backup.potIncomes).toEqual(state.potIncomes); expect(backup.accountTransfers).toEqual(state.accountTransfers);
+    state = startNextMonth(closeMonth(state));
+    const following = monthlyReportData(snapshot(state));
+    expect(following.exceptionalIncomeCents).toBe(0); expect(following.accountBalanceCents).toBe(110000); expect(following.savingsCents).toBe(100000);
   });
 });

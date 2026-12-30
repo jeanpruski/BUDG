@@ -1,3 +1,4 @@
+import { PotIncomeForm } from "./PotIncomeForm";
 import { BankTransferForm } from "./BankTransferForm";
 import { saveAccountTransfer, reverseAccountTransfer } from "./bankTransfers";
 import { MonthProgress } from "./MonthProgress";
@@ -47,6 +48,7 @@ import {
   ScheduledExpense,
   Payment,
   PotExpense,
+  PotIncome,
   potSummary,
   budgetSummary,
   euro,
@@ -65,6 +67,8 @@ import {
   configureHousehold,
   initialState,
   savePotExpense,
+  savePotIncome,
+  removePotIncome,
   removePotExpense,
   savePotTransfer,
   removePotTransfer,
@@ -110,7 +114,7 @@ type View =
   | "history"
   | "settings";
 type Dialog =
-  | { type: "accountTransfer"; direction: "TO_SAVINGS" | "TO_CHECKING"; lineId?: string }
+  | { type: "accountTransfer"; direction: "TO_SAVINGS" | "TO_CHECKING"; lineId?: string; potOnly?: boolean }
   | { type: "line"; line?: BudgetLine; template?: BudgetLine }
   | { type: "lineAmount"; lineId: string }
   | { type: "trackingStart" }
@@ -120,6 +124,7 @@ type Dialog =
   | { type: "close" }
   | { type: "monthlyIncome"; mode: "current" | "schedule" | "open" }
   | { type: "coach" }
+  | { type: "potIncome"; income?: PotIncome }
   | { type: "potExpense"; expense?: PotExpense }
   | { type: "potTransfer"; lineId?: string }
   | { type: "billClose" | "billReopen"; lineId: string }
@@ -356,8 +361,10 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
     closeBill: (lineId) => open({ type: "billClose", lineId }),
     reopenBill: (lineId) => open({ type: "billReopen", lineId }),
     next: () => open({ type: "monthlyIncome", mode: "open" }),
+    potIncome: (income) => open({ type: "potIncome", income }),
+    removePotIncome: (id) => confirm("Supprimer cette entrée du pot ?", "Cette correction retire la somme des soldes calculés. Sa trace reste dans le journal. Une entrée déjà utilisée ne peut pas être retirée si elle rend le pot négatif.", (s) => removePotIncome(s, id)),
     potExpense: (expense) => open({ type: "potExpense", expense }),
-    accountTransfer: (direction, lineId) => open({ type: "accountTransfer", direction, lineId }),
+    accountTransfer: (direction, lineId, potOnly) => open({ type: "accountTransfer", direction, lineId, potOnly }),
     reverseAccountTransfer: (id) => confirm("Annuler cette saisie de virement ?", "Cette correction sera conservée dans le journal. Aucun virement bancaire ne sera effectué. Utilisez-la uniquement si la saisie ne correspond pas au mouvement réel.", (s) => reverseAccountTransfer(s, id)),
     potTransfer: (lineId) => open({ type: "potTransfer", lineId }),
     removePotTransfer: (id) => confirm(
@@ -1132,10 +1139,10 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
       {!readOnly && dialog?.type === "accountTransfer" && (
         <Modal title={dialog.direction === "TO_SAVINGS" ? "Mettre de côté sur le livret" : "Rapatrier sur le compte carte"} close={closeDialog}>
           {activeDialogError}
-          <BankTransferForm state={state} direction={dialog.direction} lineId={dialog.lineId} busy={busy} submit={(data) => attempt(() => {
+          <BankTransferForm state={state} direction={dialog.direction} lineId={dialog.lineId} potOnly={dialog.potOnly} busy={busy} submit={(data) => attempt(() => {
             if (data.get("confirmed") !== "on") throw new Error("Confirmez d’abord que le virement a été effectué dans la banque.");
             const allocations = Array.from(data.entries()).filter(([key, value]) => key.startsWith("allocation:") && String(value).trim())
-              .map(([key, value]) => ({ ...(key.slice(11).startsWith("advance:") ? { advanceId: key.slice(19) } : { lineId: key.slice(16) }), amountCents: parseMoney(value, true) })).filter((allocation) => allocation.amountCents > 0);
+              .map(([key, value]) => ({ ...(key.slice(11) === "pot" ? { pot: true as const } : key.slice(11).startsWith("advance:") ? { advanceId: key.slice(19) } : { lineId: key.slice(16) }), amountCents: parseMoney(value, true) })).filter((allocation) => allocation.amountCents > 0);
             void submit((s) => saveAccountTransfer(s, { id: uid(), direction: dialog.direction, date: String(data.get("date")), note: String(data.get("note") ?? ""), allocations }), "Virement confirmé. Les soldes des deux comptes ont été mis à jour.");
           })} />
         </Modal>
@@ -1151,6 +1158,15 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
               date: String(data.get("date")),
               note: String(data.get("note") ?? ""),
             }), "Transfert enregistré : le renfort est disponible dans l’enveloppe.");
+          })} />
+        </Modal>
+      )}
+      {!readOnly && dialog?.type === "potIncome" && (
+        <Modal title={dialog.income ? "Modifier l’entrée du pot" : "Ajouter de l’argent au pot"} close={closeDialog}>
+          {activeDialogError}
+          <PotIncomeForm state={state} income={dialog.income} busy={busy} submit={(data) => attempt(() => {
+            if (data.get("received") !== "on") throw new Error("Confirmez que cette somme a été réellement reçue sur le compte carte.");
+            void submit((s) => savePotIncome(s, { id: dialog.income?.id ?? uid(), amountCents: parseMoney(data.get("amount")), date: String(data.get("date")), description: String(data.get("description")) }), "Entrée enregistrée dans le pot commun.");
           })} />
         </Modal>
       )}

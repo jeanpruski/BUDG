@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { AppState, budgetSummary, euro, parseMoney, potSummary, today } from "./domain";
+import { AppState, budgetSummary, bankAccounts, keepsReserve, euro, parseMoney, potSummary, today } from "./domain";
 import { Form } from "./ui";
 import "./pot-transfers.css";
 
@@ -14,6 +14,7 @@ export function PotTransferForm({ state, lineId, busy, submit }: {
   const [selected, setSelected] = useState(lineId && !isClosed(lineId) ? lineId : state.budget.lines.find((line) => !isClosed(line.id))?.id ?? "");
   const [amount, setAmount] = useState("");
   const pot = potSummary(state);
+  const bank = bankAccounts(state);
   const line = budgetSummary(state.budget).lines.find((entry) => entry.id === selected);
   const month = state.budget.id;
   const endOfMonth = new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate();
@@ -60,7 +61,11 @@ export function PotTransferForm({ state, lineId, busy, submit }: {
                 <div><dt>Disponible dans l’enveloppe</dt><dd>{euro(line.available + cents)}</dd></div>
                 <div><dt>Provision du mois conservée</dt><dd>{euro(line.plannedCents)}</dd></div>
               </dl>
-              <p>L’argent reste sur le compte commun. Ce renfort s’ajoute à la provision du mois.</p>
+              <p>{line && keepsReserve(line) && cents > bank.pot.onCheckingCents
+                ? `${euro(Math.min(bank.pot.savedCents, Math.max(0, cents - bank.pot.onCheckingCents)))} restent sur le livret et seront affectés à cette réserve, sans virement bancaire.`
+                : line && !keepsReserve(line) && cents > bank.pot.onCheckingCents
+                  ? `${euro(Math.min(bank.pot.savedCents, Math.max(0, cents - bank.pot.onCheckingCents)))} seront à rapatrier du livret avant de payer depuis le compte carte.`
+                  : "L’argent reste sur le compte carte."} Ce renfort s’ajoute à la provision du mois.</p>
             </>
           )}
         </div>

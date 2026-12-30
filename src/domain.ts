@@ -76,6 +76,10 @@ const refundSchema = z.object({
   amountCents: money,
   paidOn: dateSchema.optional(),
 });
+const potIncomeSchema = z.object({
+  id, month: monthSchema, date: dateSchema, amountCents: money.positive(),
+  description: z.string().trim().min(1).max(200), order,
+});
 const potExpenseSchema = z.object({
   id,
   amountCents: money.positive(),
@@ -84,6 +88,7 @@ const potExpenseSchema = z.object({
   order,
 });
 const potTransferSchema = z.object({
+  savingsCents: money.optional(),
   id,
   lineId: id,
   amountCents: money.positive(),
@@ -118,8 +123,8 @@ const budgetSchema = z.object({
   closedOrder: z.number().int().nonnegative().safe(),
   closedAt: z.string().optional(),
 });
-const bankAllocationSchema = z.object({ lineId: id.optional(), advanceId: id.optional(), amountCents: money.positive() })
-  .refine((allocation) => !!allocation.lineId !== !!allocation.advanceId, "Choisissez une enveloppe ou une avance, pas les deux.");
+const bankAllocationSchema = z.object({ lineId: id.optional(), advanceId: id.optional(), pot: z.literal(true).optional(), amountCents: money.positive() })
+  .refine((allocation) => [allocation.lineId, allocation.advanceId, allocation.pot].filter(Boolean).length === 1, "Choisissez une enveloppe, une avance ou le pot commun.");
 const savingsAssignmentSchema = z.object({
   id, month: monthSchema, date: dateSchema, advanceId: id, order,
   allocations: z.array(z.object({ lineId: id, amountCents: money.positive() })).min(1),
@@ -132,7 +137,7 @@ const accountTransferSchema = z.object({
   reversalOf: id.optional(),
 });
 export const stateSchema = z.object({
-  version: z.literal(12),
+  version: z.literal(13),
   revision: z.number().int().nonnegative(),
   potSequence: z.number().int().nonnegative().safe(),
   configured: z.boolean(),
@@ -143,6 +148,7 @@ export const stateSchema = z.object({
   budget: budgetSchema,
   archivedBudgets: z.array(budgetSchema),
   potExpenses: z.array(potExpenseSchema),
+  potIncomes: z.array(potIncomeSchema),
   advancePayments: z.array(advancePaymentSchema).default([]),
   advanceUses: z.array(advanceUseSchema).default([]),
   scheduledExpenses: z.array(scheduledExpenseSchema).default([]),
@@ -156,6 +162,7 @@ export type AmountPlan = z.infer<typeof amountPlanSchema>;
 export type AmountScope = "MONTH" | "FROM_MONTH";
 export type Expense = z.infer<typeof expenseSchema>;
 export type ScheduledExpense = z.infer<typeof scheduledExpenseSchema>;
+export type PotIncome = z.infer<typeof potIncomeSchema>;
 export type PotExpense = z.infer<typeof potExpenseSchema>;
 export type PotTransfer = z.infer<typeof potTransferSchema>;
 export type BillClosure = z.infer<typeof billClosureSchema>;
@@ -508,7 +515,7 @@ export function accountBalance(state: AppState) {
           sum(b.expenses.map((e) => e.amountCents)) -
           sum(b.refunds.filter((r) => r.paidOn).map((r) => r.amountCents)),
       ),
-    ) + sum(state.advancePayments.map((p) => p.amountCents)) - sum(state.potExpenses.map((e) => e.amountCents))
+    ) + sum(state.potIncomes.map((entry) => entry.amountCents)) + sum(state.advancePayments.map((p) => p.amountCents)) - sum(state.potExpenses.map((e) => e.amountCents))
   );
 }
 export function potSummary(state: AppState) {
@@ -521,7 +528,7 @@ export function potSummary(state: AppState) {
   const billReopenedCents = sum(billCredits.filter((closure) => closure.reopened).map((closure) => closure.amountCents));
   const billReleasedCents = sum(billCredits.map((closure) => closure.amountCents)) - billReopenedCents;
   const advanceUsedCents = sum(state.advanceUses.map((use) => use.amountCents));
-  const receivedCents = sum(credits.map((b) => b.closedPotCents)) + sum(billCredits.map((closure) => closure.amountCents)) + advanceUsedCents;
+  const receivedCents = sum(state.potIncomes.map((entry) => entry.amountCents)) + sum(credits.map((b) => b.closedPotCents)) + sum(billCredits.map((closure) => closure.amountCents)) + advanceUsedCents;
   const spentCents = sum(state.potExpenses.map((e) => e.amountCents));
   const transferredCents = sum([state.budget, ...state.archivedBudgets].flatMap((budget) => budget.potTransfers.map((transfer) => transfer.amountCents)));
   return {
@@ -541,7 +548,7 @@ export function nextPotOrder(state: AppState) {
     ...budget.potTransfers.map((transfer) => transfer.order),
     ...budget.billClosures.flatMap((closure) => [closure.order, closure.reopened?.order ?? 0]),
   ]);
-  const next = Math.max(state.potSequence, ...orders, ...state.potExpenses.map((expense) => expense.order), ...state.advanceUses.map((use) => use.order), ...state.accountTransfers.map((entry) => entry.order), ...state.savingsAssignments.map((entry) => entry.order)) + 1;
+  const next = Math.max(state.potSequence, ...orders, ...state.potExpenses.map((expense) => expense.order), ...state.advanceUses.map((use) => use.order), ...state.accountTransfers.map((entry) => entry.order), ...state.savingsAssignments.map((entry) => entry.order), ...state.potIncomes.map((entry) => entry.order)) + 1;
   if (!Number.isSafeInteger(next)) throw new Error("Le journal des mouvements a atteint sa limite.");
   return next;
 }
@@ -591,14 +598,16 @@ function validateAdvances(state: AppState) {
 }
 
 function migrateState(raw: unknown): unknown {
+  if (raw && typeof raw === "object" && "version" in raw && raw.version === 12)
+    return { ...raw, version: 13, potIncomes: [] };
   if (raw && typeof raw === "object" && "version" in raw && raw.version === 11)
-    return { ...raw, version: 12, savingsAssignments: [] };
+    return { ...raw, version: 13, potIncomes: [], savingsAssignments: [] };
   if (raw && typeof raw === "object" && "version" in raw && [7, 8, 9, 10].includes(Number(raw.version)))
-    return { ...raw, version: 12, accountTransfers: [], savingsAssignments: [] };
+    return { ...raw, version: 13, potIncomes: [], accountTransfers: [], savingsAssignments: [] };
   if (raw && typeof raw === "object" && "version" in raw && raw.version === 6) {
     const legacyTransfer = potTransferSchema.omit({ order: true });
     const legacyBudget = budgetSchema.omit({ billClosures: true, closedOrder: true }).extend({ potTransfers: z.array(legacyTransfer).default([]) });
-    const legacy = stateSchema.omit({ potSequence: true, accountTransfers: true, savingsAssignments: true }).extend({
+    const legacy = stateSchema.omit({ potSequence: true, accountTransfers: true, savingsAssignments: true, potIncomes: true }).extend({
       version: z.literal(6), budget: legacyBudget, archivedBudgets: z.array(legacyBudget),
       potExpenses: z.array(potExpenseSchema.omit({ order: true })),
     }).parse(raw);
@@ -619,7 +628,7 @@ function migrateState(raw: unknown): unknown {
       }
       for (const expense of expenses.filter((entry) => entry.date.slice(0, 7) === month).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) expense.order = ++sequence;
     }
-    return { ...legacy, version: 12, accountTransfers: [], savingsAssignments: [], potSequence: sequence, budget: budgets[0], archivedBudgets: budgets.slice(1), potExpenses: expenses };
+    return { ...legacy, version: 13, potIncomes: [], accountTransfers: [], savingsAssignments: [], potSequence: sequence, budget: budgets[0], archivedBudgets: budgets.slice(1), potExpenses: expenses };
   }
   if (
     !raw ||
@@ -630,7 +639,7 @@ function migrateState(raw: unknown): unknown {
     return raw;
   const legacyLineSchema = lineSchema.omit({ openingPotCents: true });
   const legacyBudgetSchema = budgetSchema.omit({ potTransfers: true, billClosures: true, closedOrder: true }).extend({ lines: z.array(legacyLineSchema) });
-  const legacy = stateSchema.omit({ potSequence: true, accountTransfers: true, savingsAssignments: true })
+  const legacy = stateSchema.omit({ potSequence: true, accountTransfers: true, savingsAssignments: true, potIncomes: true })
     .extend({
       version: z.union([z.literal(3), z.literal(4), z.literal(5)]),
       budget: legacyBudgetSchema,
@@ -788,7 +797,7 @@ export function validateState(raw: unknown): AppState {
       );
     if (b.status === "CLOSED") {
       const summary = budgetSummary(b);
-      const lastMovement = Math.max(0, ...s.savingsAssignments.filter((entry) => entry.month === b.id).map((entry) => entry.order), ...s.accountTransfers.filter((entry) => entry.month === b.id).map((entry) => entry.order), ...s.advanceUses.filter((use) => use.month === b.id).map((use) => use.order), ...b.potTransfers.map((transfer) => transfer.order),
+      const lastMovement = Math.max(0, ...s.potIncomes.filter((entry) => entry.month === b.id).map((entry) => entry.order), ...s.savingsAssignments.filter((entry) => entry.month === b.id).map((entry) => entry.order), ...s.accountTransfers.filter((entry) => entry.month === b.id).map((entry) => entry.order), ...s.advanceUses.filter((use) => use.month === b.id).map((use) => use.order), ...b.potTransfers.map((transfer) => transfer.order),
         ...b.billClosures.flatMap((closure) => [closure.order, closure.reopened?.order ?? 0]));
       if (!b.closedOrder || b.closedOrder <= lastMovement)
         throw new Error("L’ordre de clôture mensuelle est invalide.");
@@ -824,6 +833,7 @@ export function validateState(raw: unknown): AppState {
     if (previous && nextMonth(previous.id) !== budget.id)
       throw new Error("Un mois manque dans l’historique.");
     const monthOrders = [
+      ...s.potIncomes.filter((entry) => entry.month === budget.id).map((entry) => entry.order),
       ...s.savingsAssignments.filter((entry) => entry.month === budget.id).map((entry) => entry.order),
       ...s.accountTransfers.filter((entry) => entry.month === budget.id).map((entry) => entry.order),
       ...s.advanceUses.filter((use) => use.month === budget.id).map((use) => use.order),
@@ -868,6 +878,13 @@ export function validateState(raw: unknown): AppState {
     if (target && (line.settled || line.monthFinished || target.billClosures.some((closure) => closure.lineId === line.id && !closure.reopened)))
       throw new Error("Un paiement prévu doit être confirmé ou annulé avant de terminer cette enveloppe.");
   }
+  if (new Set(s.potIncomes.map((entry) => entry.id)).size !== s.potIncomes.length)
+    throw new Error("Entrées exceptionnelles du pot commun dupliquées.");
+  for (const entry of s.potIncomes) if (!budgets.some((budget) => budget.id === entry.month) || entry.date.slice(0, 7) !== entry.month || entry.date > today())
+    throw new Error("Entrée exceptionnelle rattachée au mauvais mois ou à une date future.");
+  for (const budget of budgets) for (const transfer of budget.potTransfers) if ((transfer.savingsCents ?? 0) > transfer.amountCents ||
+      (transfer.savingsCents && !budget.lines.some((line) => line.id === transfer.lineId && keepsReserve(line))))
+    throw new Error("L’affectation du livret doit correspondre au transfert vers une réserve.");
   validateAdvances(s);
   validateAccountTransfers(s);
   if (new Set(s.potExpenses.map((e) => e.id)).size !== s.potExpenses.length)
@@ -886,7 +903,8 @@ export function validateState(raw: unknown): AppState {
   ]).concat(s.potExpenses.map((expense) => ({ order: expense.order, amount: -expense.amountCents })),
     s.advanceUses.map((use) => ({ order: use.order, amount: use.amountCents })),
     s.accountTransfers.map((entry) => ({ order: entry.order, amount: 0 })),
-    s.savingsAssignments.map((entry) => ({ order: entry.order, amount: 0 })));
+    s.savingsAssignments.map((entry) => ({ order: entry.order, amount: 0 })),
+    s.potIncomes.map((entry) => ({ order: entry.order, amount: entry.amountCents })));
   if (new Set(movements.map((movement) => movement.order)).size !== movements.length)
     throw new Error("Ordres des mouvements du pot commun dupliqués.");
   if (s.potSequence < Math.max(0, ...movements.map((movement) => movement.order)))
@@ -909,6 +927,7 @@ export function validateState(raw: unknown): AppState {
       if (closure.reopened) addDay(closure.reopened.date, -closure.amountCents);
     }
   }
+  for (const entry of s.potIncomes) addDay(entry.date, entry.amountCents);
   for (const expense of s.potExpenses) addDay(expense.date, -expense.amountCents);
   for (const use of s.advanceUses) addDay(use.date, use.amountCents);
   let datedAvailable = 0;
@@ -920,12 +939,15 @@ export function validateState(raw: unknown): AppState {
 }
 
 /** Bank positions are independent of budget ownership and monthly spending. */
-export const bankAllocationKey = (allocation: { lineId?: string; advanceId?: string }) =>
-  allocation.lineId ? `line:${allocation.lineId}` : `advance:${allocation.advanceId}`;
+export const bankAllocationKey = (allocation: { lineId?: string; advanceId?: string; pot?: boolean }) =>
+  allocation.pot ? "pot" : allocation.lineId ? `line:${allocation.lineId}` : `advance:${allocation.advanceId}`;
 export function savingsLedgerPositions(state: AppState, throughMonth = state.budget.id) {
   const positions = new Map<string, number>();
   const add = (key: string, amount: number) => positions.set(key, (positions.get(key) ?? 0) + amount);
   const movements = [
+    ...[state.budget, ...state.archivedBudgets].filter((budget) => budget.id <= throughMonth).flatMap((budget) => budget.potTransfers.filter((entry) => (entry.savingsCents ?? 0) > 0).map((entry) => ({ order: entry.order, apply: () => {
+      add("pot", -entry.savingsCents!); add(`line:${entry.lineId}`, entry.savingsCents!);
+    } }))),
     ...state.accountTransfers.filter((entry) => entry.month <= throughMonth).map((entry) => ({ order: entry.order, apply: () => {
       for (const allocation of entry.allocations) add(bankAllocationKey(allocation), (entry.direction === "TO_SAVINGS" ? 1 : -1) * allocation.amountCents);
     } })),
@@ -943,7 +965,8 @@ export function savingsPositions(state: AppState, throughMonth = state.budget.id
 export function advanceSavingsPositions(state: AppState, throughMonth = state.budget.id) {
   return new Map([...savingsLedgerPositions(state, throughMonth)].filter(([key]) => key.startsWith("advance:")).map(([key, amount]) => [key.slice(8), amount]));
 }
-export function bankAllocationLabel(state: AppState, allocation: { lineId?: string; advanceId?: string }, month = state.budget.id) {
+export function bankAllocationLabel(state: AppState, allocation: { lineId?: string; advanceId?: string; pot?: boolean }, month = state.budget.id) {
+  if (allocation.pot) return "Pot commun";
   if (allocation.advanceId) {
     const advance = state.advancePayments.find((entry) => entry.id === allocation.advanceId);
     const name = state.members.find((member) => member.id === advance?.memberId)?.name ?? "Ancienne avance";
@@ -955,7 +978,12 @@ export function bankAccounts(state: AppState) {
   const positions = savingsPositions(state), advancePositions = advanceSavingsPositions(state);
   const reserveSavingsCents = sum([...positions.values()]);
   const advanceSavingsCents = sum([...advancePositions.values()]);
-  const savingsCents = reserveSavingsCents + advanceSavingsCents;
+  const potSavedCents = savingsLedgerPositions(state).get("pot") ?? 0;
+  const potAvailableCents = potSummary(state).availableCents;
+  const pot = { id: "pot", name: "Pot commun", savedCents: potSavedCents, availableCents: potAvailableCents,
+    onCheckingCents: Math.max(0, potAvailableCents - potSavedCents), toPlaceCents: Math.max(0, potAvailableCents - potSavedCents),
+    toReturnCents: Math.max(0, potSavedCents - Math.max(0, potAvailableCents)) };
+  const savingsCents = reserveSavingsCents + advanceSavingsCents + potSavedCents;
   const totalCents = accountBalance(state);
   const lines = budgetSummary(state.budget).lines.filter((line) => keepsReserve(line) || (positions.get(line.id) ?? 0) > 0).map((line) => {
     const savedCents = positions.get(line.id) ?? 0;
@@ -977,12 +1005,12 @@ export function bankAccounts(state: AppState) {
   });
   const futureSavingsCents = sum(advances.filter((advance) => advance.future).map((advance) => Math.min(advance.savedCents, advance.availableCents)));
   const advancesOnCheckingCents = reservedAdvanceCents(state) - futureSavingsCents;
-  return { savingsCents, reserveSavingsCents, advanceSavingsCents, futureSavingsCents,
+  return { savingsCents, reserveSavingsCents, advanceSavingsCents, futureSavingsCents, pot, potSavingsCents: potSavedCents,
     checkingCents: totalCents - savingsCents, checkingExcludingAdvancesCents: totalCents - savingsCents - advancesOnCheckingCents,
     advancesOnCheckingCents, totalCents, lines, advances,
     reserveToPlaceCents: sum(lines.map((line) => line.toPlaceCents)), advanceToPlaceCents: sum(advances.map((advance) => advance.toPlaceCents)),
-    toPlaceCents: sum(lines.map((line) => line.toPlaceCents)) + sum(advances.map((advance) => advance.toPlaceCents)),
-    toReturnCents: sum(lines.map((line) => line.toReturnCents)) + sum(advances.map((advance) => advance.toReturnCents)) };
+    toPlaceCents: pot.toPlaceCents + sum(lines.map((line) => line.toPlaceCents)) + sum(advances.map((advance) => advance.toPlaceCents)),
+    toReturnCents: pot.toReturnCents + sum(lines.map((line) => line.toReturnCents)) + sum(advances.map((advance) => advance.toReturnCents)) };
 }
 export type ReserveBankPosition = ReturnType<typeof bankAccounts>["lines"][number];
 
@@ -1030,7 +1058,7 @@ function validateAccountTransfers(state: AppState) {
     const budget = budgets.find((budget) => budget.id === entry.month);
     if (!budget || entry.date.slice(0, 7) !== entry.month || entry.date > today() ||
         new Set(entry.allocations.map(bankAllocationKey)).size !== entry.allocations.length ||
-        entry.allocations.some((allocation) => allocation.lineId
+        entry.allocations.some((allocation) => allocation.pot ? false : allocation.lineId
           ? !budget.lines.some((line) => line.id === allocation.lineId)
           : !state.advancePayments.some((advance) => advance.id === allocation.advanceId && advance.receivedMonth <= entry.month && advance.date <= entry.date)))
       throw new Error("Virement rattaché au mauvais mois, à une date future ou à une enveloppe ou avance inconnue.");
@@ -1053,6 +1081,9 @@ function validateAccountTransfers(state: AppState) {
       throw new Error("Affectation du livret rattachée au mauvais mois ou à une réserve inconnue.");
   }
   const movements = [
+    ...budgets.flatMap((budget) => budget.potTransfers.filter((entry) => (entry.savingsCents ?? 0) > 0).map((entry) => ({ date: entry.date, order: entry.order, deltas: [
+      { key: "pot", amount: -entry.savingsCents! }, { key: `line:${entry.lineId}`, amount: entry.savingsCents! },
+    ] }))),
     ...entries.map((entry) => ({ date: entry.date, order: entry.order, deltas: entry.allocations.map((allocation) => ({ key: bankAllocationKey(allocation), amount: (entry.direction === "TO_SAVINGS" ? 1 : -1) * allocation.amountCents })) })),
     ...assignments.map((entry) => ({ date: entry.date, order: entry.order, deltas: [
       { key: `advance:${entry.advanceId}`, amount: -sum(entry.allocations.map((allocation) => allocation.amountCents)) },

@@ -1,4 +1,4 @@
-import { AccountTransfer, AppState, accountBalance, bankAccounts, assignSavingsAtMonthOpen, nextMonth, stateSchema, budgetSummary, keepsReserve, nextPotOrder, today, validateState } from "./domain";
+import { AccountTransfer, AppState, accountBalance, bankAccounts, assignSavingsAtMonthOpen, nextMonth, stateSchema, potSummary, budgetSummary, keepsReserve, nextPotOrder, today, validateState } from "./domain";
 import { uid } from "./store";
 
 /** Applied on both client and server: old bank entries are immutable; corrections append their inverse. */
@@ -37,6 +37,12 @@ export function checkAccountTransferChanges(before: AppState, after: AppState) {
       };
       const datedLines = budgetSummary(datedBudget).lines;
       for (const allocation of entry.allocations) {
+        if (allocation.pot) {
+          const datedPot = potSummary({ ...working, budget: datedBudget, potIncomes: after.potIncomes.filter((income) => income.date <= entry.date), potExpenses: after.potExpenses.filter((expense) => expense.date <= entry.date), advanceUses: after.advanceUses.filter((use) => use.date <= entry.date) });
+          if (allocation.amountCents > positions.pot.toPlaceCents || allocation.amountCents > datedPot.availableCents - positions.pot.savedCents)
+            throw new Error("Ce montant dépasse le pot commun disponible à placer à cette date.");
+          continue;
+        }
         if (allocation.advanceId) {
           const advance = after.advancePayments.find((advance) => advance.id === allocation.advanceId);
           const position = positions.advances.find((advance) => advance.id === allocation.advanceId);
@@ -54,6 +60,7 @@ export function checkAccountTransferChanges(before: AppState, after: AppState) {
       const amount = entry.allocations.reduce((sum, allocation) => sum + allocation.amountCents, 0);
       const datedState = { ...working, budget: datedBudget,
         advancePayments: working.advancePayments.filter((payment) => payment.date <= entry.date),
+        potIncomes: working.potIncomes.filter((income) => income.date <= entry.date),
         potExpenses: working.potExpenses.filter((expense) => expense.date <= entry.date),
       };
       if (amount > Math.min(positions.checkingCents, accountBalance(datedState) - positions.savingsCents))

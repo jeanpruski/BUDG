@@ -32,7 +32,7 @@ describe("livret commun et virements confirmés", () => {
     const before = fund(setup());
     const raw = { ...before, version: 10, accountTransfers: undefined };
     const s = validateState(raw);
-    expect(s.version).toBe(12); expect(s.accountTransfers).toEqual([]);
+    expect(s.version).toBe(13); expect(s.accountTransfers).toEqual([]);
     expect(bankAccounts(s)).toMatchObject({ savingsCents: 0, checkingCents: 30000, totalCents: 30000, toPlaceCents: 30000 });
     expect(s.budget).toEqual(before.budget); expect(raw.accountTransfers).toBeUndefined();
   });

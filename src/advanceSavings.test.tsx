@@ -46,7 +46,7 @@ describe("avances placées sur le livret", () => {
     const s = startNextMonth(before);
     checkAccountTransferChanges(before, s);
     expect(s.accountTransfers).toEqual(before.accountTransfers);
-    expect(bankAccounts(s)).toMatchObject({ checkingCents: 60000, savingsCents: 140000, reserveSavingsCents: 80000, advanceSavingsCents: 60000, futureSavingsCents: 0, toReturnCents: 60000, toPlaceCents: 0 });
+    expect(bankAccounts(s)).toMatchObject({ checkingCents: 60000, savingsCents: 140000, reserveSavingsCents: 80000, advanceSavingsCents: 60000, futureSavingsCents: 0, toReturnCents: 60000, reserveToPlaceCents: 0 });
     expect(budgetSummary(s.budget).lines.find((line) => line.id === "tax")).toMatchObject({ plannedCents: 40000, opening: 40000, available: 80000 });
     expect(budgetSummary(s.budget).missingCents).toBe(0);
     expect(s.budget.payments).toHaveLength(2); expect(s.budget.expenses).toEqual([]);
@@ -60,7 +60,7 @@ describe("avances placées sur le livret", () => {
     const before = park(setup(), [30000, 10000]);
     expect(nextMonthBankPlan(before)).toMatchObject({ parkedCents: 40000, retainedCents: 40000, toReturnCents: 0 });
     const s = startNextMonth(closeMonth(before));
-    expect(bankAccounts(s)).toMatchObject({ reserveSavingsCents: 80000, advanceSavingsCents: 0, toReturnCents: 0, toPlaceCents: 0, checkingCents: 120000 });
+    expect(bankAccounts(s)).toMatchObject({ reserveSavingsCents: 80000, advanceSavingsCents: 0, toReturnCents: 0, reserveToPlaceCents: 0, checkingCents: 120000 });
     expect(s.budget.lines.map((line) => line.shares)).toEqual(setup().budget.lines.map((line) => line.shares));
   });
   it("garde la nouvelle provision complète malgré les anciennes réserves et les exceptions", () => {
@@ -109,7 +109,7 @@ describe("avances placées sur le livret", () => {
     const before = setup();
     const raw = { ...before, version: 11, savingsAssignments: undefined };
     const s = validateState(raw);
-    expect(s.version).toBe(12); expect(s.accountTransfers).toEqual(before.accountTransfers); expect(s.savingsAssignments).toEqual([]);
+    expect(s.version).toBe(13); expect(s.accountTransfers).toEqual(before.accountTransfers); expect(s.savingsAssignments).toEqual([]);
     expect(bankAccounts(s).futureSavingsCents).toBe(0); expect(s.budget).toEqual(before.budget);
   });
   it("affiche les trois soldes en premier et le plan de virements, sans écriture pour les lecteurs", () => {

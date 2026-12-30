@@ -1,3 +1,4 @@
+import { PotBankPanel } from "./BankAccounts";
 import { HeroArt } from "./visuals";
 import { EnvelopeCard, envelopePresentation } from "./EnvelopeCard";
 import { activeBillClosure } from "./BillClosing";
@@ -25,6 +26,7 @@ import {
   ScheduledExpense,
   Payment,
   PotExpense,
+  PotIncome,
   PotTransfer,
   potSummary,
   accountBalance,
@@ -35,7 +37,9 @@ import {
 } from "./domain";
 import { Empty, Metric, displayDate } from "./ui";
 export type Actions = {
-  accountTransfer?: (direction: "TO_SAVINGS" | "TO_CHECKING", lineId?: string) => void;
+  potIncome?: (income?: PotIncome) => void;
+  removePotIncome?: (id: string) => void;
+  accountTransfer?: (direction: "TO_SAVINGS" | "TO_CHECKING", lineId?: string, potOnly?: boolean) => void;
   reverseAccountTransfer?: (id: string) => void;
   expense: (lineId?: string, expense?: Expense) => void;
   scheduledExpense?: (payment: ScheduledExpense, confirm?: boolean) => void;
@@ -337,7 +341,11 @@ export function CommonPot({
 }) {
   const pot = potSummary(state);
   const currentSummary = budgetSummary(state.budget);
-  const entries = [
+  const entries: { id: string; month: string; date: string; description: string; amount: number; order: number; expense?: PotExpense; transfer?: PotTransfer; income?: PotIncome }[] = [
+    ...state.potIncomes.map((income) => ({ id: `income-${income.id}`, month: income.month, date: displayDate(income.date),
+      description: income.description, amount: income.amountCents, order: income.order, income,
+      expense: undefined as PotExpense | undefined, transfer: undefined as PotTransfer | undefined,
+    })),
     ...state.advanceUses.map((use) => ({ id: `advance-${use.id}`, month: use.month, date: displayDate(use.date),
       description: `Depuis une avance du mois prochain${use.note ? ` · ${use.note}` : ""}`, amount: use.amountCents, order: use.order,
       expense: undefined as PotExpense | undefined, transfer: undefined as PotTransfer | undefined,
@@ -398,8 +406,8 @@ export function CommonPot({
           <h2>Votre surplus reste à vous deux</h2>
           <p>
             Chacun conserve le reste de son salaire après sa contribution
-            mensuelle. À la clôture, ce que vous n’avez pas dépensé rejoint le
-            pot commun et reste sur le compte commun. Les réserves affectées,
+            mensuelle. Les surplus et les entrées exceptionnelles rejoignent le
+            pot commun, conservé sur le compte carte ou le livret. Les réserves affectées,
             comme les vacances, restent séparées.
           </p>
         </div>
@@ -410,14 +418,14 @@ export function CommonPot({
           icon={Sprout}
           label="Pot commun disponible"
           value={euro(pot.availableCents)}
-          detail="Inclus dans le solde du compte commun"
+          detail="Disponible entre le compte carte et le livret"
           tone="green"
         />
         <Metric
           icon={ArrowDownLeft}
           label="Sommes ajoutées au pot"
           value={euro(pot.receivedCents)}
-          detail="Surplus de clôture et avances utilisées"
+          detail="Surplus, avances utilisées et entrées exceptionnelles"
         />
         <Metric
           icon={ShoppingBag}
@@ -432,6 +440,7 @@ export function CommonPot({
           detail="Transferts internes depuis le pot"
         />
       </div>
+      <PotBankPanel state={state} actions={actions} readOnly={readOnly} />
       <section className="panel common-pot-movements">
         <div className="section-head">
           <div>
@@ -442,6 +451,7 @@ export function CommonPot({
             </p>
           </div>
           {!readOnly && <div className="pot-movement-actions">
+          {state.budget.status === "ACTIVE" && actions.potIncome && <button className="primary" onClick={() => actions.potIncome?.()}><Plus size={17} />Ajouter de l’argent au pot</button>}
           {state.budget.status === "ACTIVE" && actions.potTransfer && <button
             className="secondary"
             disabled={pot.availableCents <= 0 || !state.budget.lines.length}
@@ -450,7 +460,7 @@ export function CommonPot({
             <ArrowDownLeft size={17} /> Alimenter une enveloppe
           </button>}
           <button
-            className="primary"
+            className="secondary"
             disabled={pot.availableCents <= 0}
             onClick={() => actions.potExpense()}
           >
@@ -460,7 +470,7 @@ export function CommonPot({
         </div>
         {!entries.length && (
           <Empty>
-            Votre premier surplus apparaîtra ici à la clôture du mois.
+            Les surplus et les entrées exceptionnelles apparaîtront ici.
           </Empty>
         )}
         <div className="transactions">
@@ -480,13 +490,17 @@ export function CommonPot({
               <div>
                 <strong>{entry.description}</strong>
                 <small>
-                  {entry.date} · <span className="badge green">{entry.transfer ? "Transfert interne" : "Pot commun"}</span>
+                  {entry.date} · <span className="badge green">{entry.income ? "Entrée exceptionnelle" : entry.transfer ? "Transfert interne" : "Pot commun"}</span>
                 </small>
               </div>
               <b className={entry.amount >= 0 ? "text-green" : ""}>
                 {entry.amount >= 0 ? "+" : "−"}
                 {euro(Math.abs(entry.amount))}
               </b>
+              {!readOnly && entry.income && entry.month === state.budget.id && state.budget.status === "ACTIVE" && <div className="actions">
+                {actions.potIncome && <button className="icon-button" aria-label={`Modifier ${entry.description}`} onClick={() => actions.potIncome?.(entry.income)}><Pencil size={16} /></button>}
+                {actions.removePotIncome && <button className="icon-button danger" aria-label={`Supprimer ${entry.description}`} onClick={() => actions.removePotIncome?.(entry.income!.id)}><Trash2 size={16} /></button>}
+              </div>}
               {!readOnly && entry.expense && (
                 <div className="actions">
                   <button

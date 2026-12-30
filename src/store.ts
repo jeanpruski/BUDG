@@ -12,6 +12,8 @@ import {
   Member,
   Payment,
   PotExpense,
+  PotIncome,
+  bankAccounts,
   PotTransfer,
   Share,
   budgetSummary,
@@ -49,7 +51,7 @@ export function initialState(month = today().slice(0, 7)): AppState {
     ["vacances", "Vacances", "DAILY_LIFE", "RESERVE"],
   ] as const;
   return {
-    version: 12,
+    version: 13,
     revision: 0,
     potSequence: 0,
     configured: false,
@@ -86,6 +88,7 @@ export function initialState(month = today().slice(0, 7)): AppState {
     },
     archivedBudgets: [],
     potExpenses: [],
+    potIncomes: [],
     advancePayments: [],
     advanceUses: [],
     scheduledExpenses: [],
@@ -605,6 +608,21 @@ export function startNextMonth(s: AppState) {
     },
   }));
 }
+export function savePotIncome(s: AppState, input: Omit<PotIncome, "order" | "month">) {
+  active(s);
+  const old = s.potIncomes.find((entry) => entry.id === input.id);
+  if (old && old.month !== s.budget.id) throw new Error("Cette entrée appartient à un mois clôturé.");
+  const entry: PotIncome = { ...input, month: s.budget.id, order: old?.order ?? nextPotOrder(s) };
+  return validateState({ ...s, potSequence: Math.max(s.potSequence, entry.order), potIncomes: old
+    ? s.potIncomes.map((previous) => previous.id === entry.id ? entry : previous) : [...s.potIncomes, entry] });
+}
+export function removePotIncome(s: AppState, id: string) {
+  active(s);
+  const entry = s.potIncomes.find((entry) => entry.id === id);
+  if (!entry || entry.month !== s.budget.id) throw new Error("Cette entrée ne peut plus être supprimée dans ce mois.");
+  return validateState({ ...s, potIncomes: s.potIncomes.filter((entry) => entry.id !== id) });
+}
+
 export function savePotExpense(s: AppState, input: Omit<PotExpense, "order"> & { order?: number }) {
   const previous = s.potExpenses.find((entry) => entry.id === input.id);
   const expense: PotExpense = { ...input, order: previous?.order ?? nextPotOrder(s) };
@@ -631,13 +649,17 @@ export function savePotTransfer(s: AppState, input: Omit<PotTransfer, "order"> &
   editableLine(s, input.lineId);
   const old = s.budget.potTransfers.find((entry) => entry.id === input.id);
   if (old) editableLine(s, old.lineId);
-  const transfer: PotTransfer = { ...input, order: old?.order ?? nextPotOrder(s) };
+  const transfer: PotTransfer = { ...input, savingsCents: undefined, order: old?.order ?? nextPotOrder(s) };
   if (transfer.date > today())
     throw new Error("Enregistrez un transfert uniquement à sa date réelle, pas dans le futur.");
   const previous = s.budget.potTransfers.find((entry) => entry.id === transfer.id);
   const remainingPot = potSummary(s).availableCents + (previous?.amountCents ?? 0);
   if (transfer.amountCents > remainingPot)
     throw new Error("Le montant dépasse le pot commun disponible.");
+  const savedPot = bankAccounts(s).pot.savedCents + (previous?.savingsCents ?? 0);
+  const destination = s.budget.lines.find((line) => line.id === transfer.lineId);
+  const savedToMove = destination && keepsReserve(destination) ? Math.min(savedPot, Math.max(0, transfer.amountCents - Math.max(0, remainingPot - savedPot))) : 0;
+  if (savedToMove > 0) transfer.savingsCents = savedToMove;
   // Editing a transfer must obey the same cancellation rule for the amount removed.
   if (previous && (previous.lineId !== transfer.lineId || transfer.amountCents < previous.amountCents)) {
     const removed = previous.lineId === transfer.lineId ? previous.amountCents - transfer.amountCents : previous.amountCents;

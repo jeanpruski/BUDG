@@ -1,3 +1,4 @@
+import { savePotIncome, removePotIncome } from "../src/store";
 import { saveAccountTransfer, reverseAccountTransfer } from "../src/bankTransfers";
 import { bankAccounts } from "../src/domain";
 import { randomUUID } from "node:crypto";
@@ -256,7 +257,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     const saved = (await response.json()).state;
     const loaded = (await (await request("/api/budget", "GET", undefined, auth)).json()).state;
     expect(loaded).toEqual(saved);
-    expect(loaded.version).toBe(12);
+    expect(loaded.version).toBe(13);
     const line = loaded.budget.lines.find((entry: { id: string }) => entry.id === "credit");
     expect(["2026-11", "2026-12", "2027-01", "2027-02"].map((month) => amountForMonth(line, month))).toEqual([0, 125432, 95000, 95000]);
     expect(line.plannedCents).toBe(0);
@@ -286,15 +287,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     expect((await pool.query("SELECT id,revision,data,created_at FROM budg_backups")).rows).toEqual(beforeBackups);
     const auth = await login();
     const upgraded = (await (await request("/api/budget", "GET", undefined, auth)).json()).state;
-    expect(upgraded.version).toBe(12);
+    expect(upgraded.version).toBe(13);
     expect(upgraded.budget).toEqual(legacy.budget);
     expect((await pool.query("SELECT data->>'version' AS version FROM budg_state")).rows[0].version).toBe("4");
-    await expect(pool.query("UPDATE budg_state SET data=jsonb_set(data,'{version}','13'::jsonb)")).rejects.toMatchObject({ code: "23514" });
+    await expect(pool.query("UPDATE budg_state SET data=jsonb_set(data,'{version}','14'::jsonb)")).rejects.toMatchObject({ code: "23514" });
     expect((await request("/api/budget", "PUT", { state: upgraded, expectedRevision: 1 }, auth)).status).toBe(200);
-    expect((await pool.query("SELECT data->>'version' AS version FROM budg_state")).rows[0].version).toBe("12");
+    expect((await pool.query("SELECT data->>'version' AS version FROM budg_state")).rows[0].version).toBe("13");
     const written = (await pool.query("SELECT revision,data,updated_at FROM budg_state")).rows;
     for (let pass = 0; pass < 2; pass++) {
-      for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+      for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
         await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     }
     expect((await pool.query("SELECT revision,data,updated_at FROM budg_state")).rows).toEqual(written);
@@ -410,7 +411,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     expect(snapshot.audit.find((entry) => entry.entity_type === "billClosure")?.after_data?.amountCents).toBe(10000 - spentCents);
     const changed = { ...saved, budget: { ...saved.budget, expenses: saved.budget.expenses.map((expense: { id: string }) => expense.id === "bill-paid" ? { ...expense, description: "Correction sans réouverture" } : expense) } };
     expect((await request("/api/budget", "PUT", { state: changed, expectedRevision: saved.revision }, auth)).status).toBe(422);
-    for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+    for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
       await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     expect((await pool.query("SELECT count(*) FROM budg_audit WHERE entity_type='billClosure'")).rows[0].count).toBe("1");
   });
@@ -468,7 +469,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     await pool.query("INSERT INTO budg_state(id,revision,data) VALUES(1,1,$1)", [JSON.stringify(legacy)]);
     const auth = await login();
     const loaded = (await (await request("/api/budget", "GET", undefined, auth)).json()).state;
-    expect(loaded.version).toBe(12);
+    expect(loaded.version).toBe(13);
     expect(loaded.budget.billClosures).toEqual([]);
     expect(loaded.budget.lines.find((line: { id: string }) => line.id === "bill").settled).toBe(true);
     expect(potSummary(loaded).availableCents).toBe(0);
@@ -622,7 +623,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     const snapshot = parseServerSnapshot({ format: "BUDG_SERVER_BACKUP", version: 1, kind: "daily", month: "2026-08",
       createdAt: new Date().toISOString(), timeZone: "Europe/Paris", state: loaded, audit });
     expect(snapshot.state).toEqual(loaded);
-    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
       await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     expect((await pool.query("SELECT * FROM budg_audit ORDER BY id")).rows).toEqual(audit);
 
@@ -664,7 +665,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     expect(audit.filter(row => row.entity_type === "advanceUse")).toHaveLength(1);
     expect(audit.filter(row => row.entity_type === "payment" && row.entity_month === "2026-09")).toHaveLength(1);
     const snapshot = parseServerSnapshot({ format: "BUDG_SERVER_BACKUP", version: 1, kind: "daily", month: "2026-09", createdAt: new Date().toISOString(), timeZone: "Europe/Paris", state: s, audit });
-    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
       await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     expect((await pool.query("SELECT snapshot FROM budg_monthly_archives WHERE month='2026-08'")).rows[0].snapshot).toEqual(JSON.parse(frozen));
     await pool.query("TRUNCATE budg_state,budg_audit,budg_backups,budg_monthly_archives,budg_email_reports RESTART IDENTITY");
@@ -697,7 +698,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     const audit = (await pool.query("SELECT * FROM budg_audit ORDER BY id")).rows;
     expect(audit.filter(row => row.entity_type === "scheduledExpense")).toHaveLength(1);
     const snapshot = parseServerSnapshot({ format: "BUDG_SERVER_BACKUP", version: 1, kind: "daily", month: "2026-08", createdAt: new Date().toISOString(), timeZone: "Europe/Paris", state, audit });
-    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
       await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     await pool.query("TRUNCATE budg_state,budg_audit,budg_backups,budg_monthly_archives,budg_email_reports RESTART IDENTITY");
     await restoreDisasterSnapshot(pool, snapshot);
@@ -818,7 +819,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
       { id: "unfunded", month: state.budget.id, date: "2026-08-03", direction: "TO_SAVINGS", allocations: [{ lineId: "tax", amountCents: 4001 }], note: "", order: state.potSequence + 1 }] };
     await expect(saveBudget(pool, forged, state.revision, editor)).rejects.toMatchObject({ status: 422 });
     // Replayed deployment migrations must still accept V11 and its new audit entries.
-    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
       await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     const audit = (await pool.query("SELECT * FROM budg_audit ORDER BY id")).rows;
     expect(audit.filter((entry) => entry.entity_type === "accountTransfer")).toHaveLength(1);
@@ -866,7 +867,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     expect(state.accountTransfers).toEqual(closed.accountTransfers);
     expect((await pool.query("SELECT count(*) FROM budg_audit WHERE entity_type='savingsAssignment'")).rows[0].count).toBe(String(state.savingsAssignments.length));
     await expect(saveBudget(pool, { ...state, savingsAssignments: [] }, state.revision, editor)).rejects.toMatchObject({ status: 422 });
-    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql"])
+    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
       await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
     const audit = (await pool.query("SELECT * FROM budg_audit ORDER BY id")).rows;
     const snapshot = parseServerSnapshot({ format: "BUDG_SERVER_BACKUP", version: 1, kind: "daily", month: state.budget.id, createdAt: new Date().toISOString(), timeZone: config.timeZone, state, audit });
@@ -876,6 +877,51 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     state = await saveBudget(pool, saveAccountTransfer(state, { id: "september-return", date: "2026-09-02", direction: "TO_CHECKING", note: "Dépenses du mois", allocations: bankAccounts(state).advances.filter((advance) => advance.toReturnCents > 0).map((advance) => ({ advanceId: advance.id, amountCents: advance.toReturnCents })) }), state.revision, editor);
     expect(bankAccounts(state)).toMatchObject({ savingsCents: 40000, checkingCents: 160000, toReturnCents: 0 });
     expect(state.budget.expenses).toEqual([]);
+  });
+
+  it("enregistre des remboursements dans le pot et conserve leur trace, leurs placements et leur restauration", async () => {
+    let state = saveLine(budget(), { id: "reserve", name: "Sécurité", kind: "RESERVE", expenseGroup: "DAILY_LIFE", plannedCents: 0 });
+    state = await saveBudget(pool, state, 0, editor);
+    const before = state;
+    state = await saveBudget(pool, savePotIncome(state, { id: "notary-a", date: "2026-08-26", amountCents: 50123, description: "Notaire · premier virement" }), state.revision, editor);
+    state = await saveBudget(pool, savePotIncome(state, { id: "notary-b", date: "2026-08-27", amountCents: 49877, description: "Notaire · second virement" }), state.revision, editor);
+    expect(state.budget).toEqual(before.budget);
+    expect(potSummary(state).availableCents).toBe(100000); expect(accountBalance(state)).toBe(100000);
+    const auth = await login(viewer);
+    expect((await request("/api/budget", "PUT", { state, expectedRevision: state.revision }, auth)).status).toBe(403);
+    await expect(saveBudget(pool, { ...state, version: 12, potIncomes: undefined }, state.revision, editor)).rejects.toMatchObject({ status: 409 });
+    state = await saveBudget(pool, saveAccountTransfer(state, { id: "place-pot", date: "2026-08-27", direction: "TO_SAVINGS", allocations: [{ pot: true, amountCents: 100000 }], note: "Pot sur livret" }), state.revision, editor);
+    expect(bankAccounts(state)).toMatchObject({ checkingCents: 0, savingsCents: 100000, potSavingsCents: 100000 });
+    state = await saveBudget(pool, savePotTransfer(state, { id: "to-reserve", lineId: "reserve", amountCents: 25000, date: "2026-08-28", note: "Réaffectation sur le livret" }), state.revision, editor);
+    expect(bankAccounts(state)).toMatchObject({ savingsCents: 100000, potSavingsCents: 75000, reserveSavingsCents: 25000 });
+    expect(state.accountTransfers).toHaveLength(1);
+    const audit = (await pool.query("SELECT * FROM budg_audit ORDER BY id")).rows;
+    expect(audit.filter((entry) => entry.entity_type === "potIncome")).toHaveLength(2);
+    const snapshot = parseServerSnapshot({ format: "BUDG_SERVER_BACKUP", version: 1, kind: "daily", month: state.budget.id, createdAt: new Date().toISOString(), timeZone: config.timeZone, state, audit });
+    for (let pass = 0; pass < 2; pass++) for (const migration of ["001_online.sql", "002_amount_plans.sql", "003_email_reports.sql", "004_pot_transfers.sql", "005_bill_closures.sql", "006_envelope_months.sql", "007_advance_payments.sql", "008_scheduled_expenses.sql", "009_savings_account.sql", "010_advance_savings.sql", "011_pot_incomes.sql"])
+      await pool.query(await readFile(join(process.cwd(), "server/migrations", migration), "utf8"));
+    await pool.query("TRUNCATE budg_state,budg_audit,budg_backups,budg_monthly_archives,budg_email_reports RESTART IDENTITY");
+    await restoreDisasterSnapshot(pool, snapshot);
+    expect((await pool.query("SELECT data FROM budg_state WHERE id=1")).rows[0].data).toEqual(state);
+    state = await saveBudget(pool, closeMonth(state), state.revision, editor);
+    state = await saveBudget(pool, startNextMonth(state), state.revision, editor);
+    const forged = structuredClone(state); forged.potIncomes[0].amountCents++;
+    await expect(saveBudget(pool, forged, state.revision, editor)).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("audite les corrections d’entrée et actualise l’archive provisoire sans modifier les contributions", async () => {
+    let state = saveLine(budget(), { id: "daily", name: "Courses", kind: "VARIABLE", expenseGroup: "DAILY_LIFE", plannedCents: 0 });
+    state = await saveBudget(pool, state, 0, editor, { now: new Date("2026-09-01T10:00:00Z") });
+    state = await saveBudget(pool, savePotIncome(state, { id: "receipt", date: "2026-08-28", amountCents: 50000, description: "Notaire" }), state.revision, editor, { now: new Date("2026-09-02T10:00:00Z") });
+    const before = state;
+    state = await saveBudget(pool, savePotIncome(state, { ...state.potIncomes[0], amountCents: 50100 }), state.revision, editor);
+    expect((await pool.query("SELECT data FROM budg_backups WHERE revision=$1", [before.revision])).rows[0].data).toEqual(before);
+    expect((await pool.query("SELECT count(*) FROM budg_audit WHERE entity_type='potIncome' AND action='updated'")).rows[0].count).toBe("1");
+    state = await saveBudget(pool, removePotIncome(state, "receipt"), state.revision, editor);
+    expect(potSummary(state).availableCents).toBe(0);
+    expect((await pool.query("SELECT count(*) FROM budg_audit WHERE entity_type='potIncome' AND action='deleted'")).rows[0].count).toBe("1");
+    expect(state.budget.payments).toEqual([]); expect(state.budget.expenses).toEqual([]);
+    expect((await pool.query("SELECT snapshot FROM budg_monthly_archives WHERE month='2026-08'")).rows[0].snapshot.state.potIncomes).toEqual([]);
   });
 
 });

@@ -9,7 +9,7 @@ export type PublicUser = { id: string; email: string; displayName: string; role:
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-type AuditEntity = { type: "expense" | "payment" | "potExpense" | "potTransfer" | "billClosure" | "envelopeMonth" | "advancePayment" | "advanceUse" | "scheduledExpense" | "accountTransfer" | "savingsAssignment"; month: string; id: string; value: unknown };
+type AuditEntity = { type: "expense" | "payment" | "potExpense" | "potTransfer" | "billClosure" | "envelopeMonth" | "advancePayment" | "advanceUse" | "scheduledExpense" | "accountTransfer" | "savingsAssignment" | "potIncome"; month: string; id: string; value: unknown };
 export type MonthlyCaptureOptions = { timeZone?: string; now?: Date };
 type SaveOptions = MonthlyCaptureOptions & { allowHistoryRewrite?: boolean };
 function financialEntities(state: AppState | null): Map<string, AuditEntity> {
@@ -26,6 +26,7 @@ function financialEntities(state: AppState | null): Map<string, AuditEntity> {
       } });
     for (const value of month.billClosures) add({ type: "billClosure", month: month.id, id: value.id, value });
   }
+  for (const value of state.potIncomes) add({ type: "potIncome", month: value.month, id: value.id, value });
   for (const value of state.potExpenses)
     add({ type: "potExpense", month: value.date.slice(0, 7), id: value.id, value });
   for (const value of state.advancePayments) add({ type: "advancePayment", month: value.receivedMonth, id: value.id, value });
@@ -70,6 +71,7 @@ export async function captureMonthlyArchives(
     const oldPot = before?.potExpenses.filter((expense) => expense.date.slice(0, 7) === month.id) || [];
     const nextPot = after.potExpenses.filter((expense) => expense.date.slice(0, 7) === month.id);
     const related = (state: AppState | null) => [
+      state?.potIncomes.filter((entry) => entry.month === month.id) || [],
       state?.savingsAssignments.filter((entry) => entry.month === month.id) || [],
       state?.accountTransfers.filter((entry) => entry.month === month.id) || [],
       state?.advancePayments.filter((payment) => payment.receivedMonth === month.id) || [],
@@ -116,6 +118,8 @@ function checkClosedPotMovements(before: AppState, after: AppState) {
   for (const month of [before.budget, ...before.archivedBudgets]) {
     if (month.status !== "CLOSED") continue;
     const next = months.get(month.id);
+    if (!isDeepStrictEqual(before.potIncomes.filter((entry) => entry.month === month.id), after.potIncomes.filter((entry) => entry.month === month.id)))
+      throw new ApiError(422, "Les entrées exceptionnelles d’un mois clôturé sont verrouillées.");
     const advances = (state: AppState) => [state.advancePayments.filter((p) => p.receivedMonth === month.id), state.advanceUses.filter((use) => use.month === month.id)];
     if (!isDeepStrictEqual(advances(before), advances(after)))
       throw new ApiError(422, "Les avances et leurs utilisations d’un mois clôturé sont verrouillées.");
@@ -123,6 +127,7 @@ function checkClosedPotMovements(before: AppState, after: AppState) {
       throw new ApiError(422, "Les mouvements d’un mois clôturé sont verrouillés. Utilisez une restauration explicite pour revenir à une sauvegarde.");
   }
   const ordered = (state: AppState) => new Map([
+    ...state.potIncomes.map((entry) => [`pot-income:${entry.id}`, entry.order] as const),
     ...state.savingsAssignments.map((entry) => [`savings-assignment:${entry.id}`, entry.order] as const),
     ...state.accountTransfers.map((entry) => [`account-transfer:${entry.id}`, entry.order] as const),
     ...state.potExpenses.map((entry) => [`pot:${entry.id}`, entry.order] as const),
@@ -189,7 +194,7 @@ export async function saveBudget(pool: Pool, raw: unknown, expectedRevision: num
     const row = current.rows[0];
     if (Number(row?.revision || 0) !== expectedRevision)
       throw new ApiError(409, "Le budget a changé sur un autre appareil. Rechargez-le avant de continuer.");
-    if (Number(row?.data.version) >= 8 && (raw as { version?: unknown }).version !== 12 && !options.allowHistoryRewrite)
+    if (Number(row?.data.version) >= 8 && (raw as { version?: unknown }).version !== 13 && !options.allowHistoryRewrite)
       throw new ApiError(409, "Une nouvelle version de BUDG est disponible. Rechargez la page avant de modifier le budget.");
     const before = row ? validateState(row.data) : null;
     if (before && !options.allowHistoryRewrite) {

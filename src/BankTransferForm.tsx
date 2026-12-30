@@ -3,18 +3,19 @@ import { AccountTransfer, AppState, bankAccounts, bankAllocationKey, euro, parse
 import { Form } from "./ui";
 import "./bank-accounts.css";
 
-export function BankTransferForm({ state, lineId, direction, busy, submit }: {
-  state: AppState; lineId?: string; direction: AccountTransfer["direction"]; busy: boolean;
+export function BankTransferForm({ state, lineId, potOnly = false, direction, busy, submit }: {
+  state: AppState; lineId?: string; potOnly?: boolean; direction: AccountTransfer["direction"]; busy: boolean;
   submit: (data: FormData) => void;
 }) {
   const accounts = bankAccounts(state), depositing = direction === "TO_SAVINGS";
   const entries = [
-    ...accounts.lines.map((line) => ({ ...line, allocation: { lineId: line.id } })),
-    ...(!lineId ? accounts.advances.map((advance) => ({ ...advance, allocation: { advanceId: advance.id } })) : []),
+    ...(!potOnly ? accounts.lines.map((line) => ({ ...line, allocation: { lineId: line.id } })) : []),
+    ...(!lineId && !potOnly ? accounts.advances.map((advance) => ({ ...advance, allocation: { advanceId: advance.id } })) : []),
+    ...(!lineId ? [{ ...accounts.pot, allocation: { pot: true as const } }] : []),
   ].filter((entry) => (!lineId || entry.id === lineId) && (depositing ? entry.toPlaceCents > 0 : entry.savedCents > 0))
     .map((entry) => ({ ...entry, key: bankAllocationKey(entry.allocation) }));
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(entries.map((entry) =>
-    [entry.key, ((depositing ? entry.toPlaceCents : (entry.toReturnCents || (lineId ? entry.savedCents : 0))) / 100).toFixed(2)])));
+    [entry.key, ((depositing ? entry.toPlaceCents : (entry.toReturnCents || (lineId || potOnly ? entry.savedCents : 0))) / 100).toFixed(2)])));
   const [confirmed, setConfirmed] = useState(false);
   const previewId = useId();
   const month = state.budget.id;
@@ -29,7 +30,7 @@ export function BankTransferForm({ state, lineId, direction, busy, submit }: {
   }
   if (depositing && amountCents > accounts.checkingCents) error = "Le montant dépasse le solde du compte carte.";
   return <div className="bank-transfer-form">
-    <p>{depositing ? "Faites le virement dans votre banque, puis confirmez ici la répartition entre vos réserves et vos avances du mois prochain." : "Virez la somme du livret vers le compte carte dans votre banque, puis confirmez ici. Vous pourrez ensuite saisir la dépense normalement."}</p>
+    <p>{depositing ? "Faites le virement dans votre banque, puis confirmez ici la répartition entre vos réserves, vos avances du mois prochain et votre pot commun." : "Virez la somme du livret vers le compte carte dans votre banque, puis confirmez ici. Vous pourrez ensuite saisir la dépense normalement."}</p>
     <Form busy={busy} canSubmit={confirmed && !error && amountCents > 0 && state.budget.status === "ACTIVE"} submit={submit} button="Confirmer le virement effectué">
       <div className="bank-allocations">{entries.map((line) => <label className="field bank-allocation" key={line.key}>
         <span>{line.name}<small>{depositing ? "Disponible à placer" : "Sur le livret"} : {euro(depositing ? line.toPlaceCents : line.savedCents)}</small></span>

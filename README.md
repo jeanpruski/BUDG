@@ -113,7 +113,7 @@ Ces virements internes ne changent ni le disponible des enveloppes, ni le pot co
 
 Le bouton de report est réservé aux enveloppes gérées en réserve ; une facture ordinaire propose uniquement sa clôture vers le pot. Les reports de factures déjà constitués dans une version précédente restent protégés dans leur enveloppe jusqu’à leur consommation. Une facture retrouve son fonctionnement habituel au début du mois suivant l’épuisement de ce report.
 
-Exemple : 200 € provisionnés en novembre et aucun paiement donnent 200 € reportés. Décembre demande bien 1 000 € de nouveaux versements si sa provision prévue est 1 000 €, pour 1 200 € disponibles. Un paiement réel de 1 000 € laisse 200 € dans l’enveloppe. Les reports personnels et issus du pot gardent leur provenance, et les sauvegardes, rapports et archives conservent ce statut. Le format V12 reprend les budgets V3 à V11 en conservant les virements de livret déjà enregistrés (livret initial à zéro pour les formats V3 à V10), sans inventer de dépense, de report, d’avance ou de virement ; les anciens clients doivent recharger la page avant d’enregistrer.
+Exemple : 200 € provisionnés en novembre et aucun paiement donnent 200 € reportés. Décembre demande bien 1 000 € de nouveaux versements si sa provision prévue est 1 000 €, pour 1 200 € disponibles. Un paiement réel de 1 000 € laisse 200 € dans l’enveloppe. Les reports personnels et issus du pot gardent leur provenance, et les sauvegardes, rapports et archives conservent ce statut. Le format V13 reprend les budgets V3 à V12 en conservant les virements de livret déjà enregistrés (livret initial à zéro pour les formats V3 à V10), sans inventer de dépense, de report, d’avance ou de virement ; les anciens clients doivent recharger la page avant d’enregistrer.
 
 ## Avances du mois prochain sur le livret
 
@@ -126,6 +126,16 @@ La prévision **À l’ouverture de [mois suivant]** montre, parmi les avances d
 À l’ouverture, une affectation interne du livret attribue la part des nouvelles réserves aux enveloppes financées, sans virement bancaire et sans modifier les contributions personnelles. Le reste des avances placées devient disponible à rapatrier. Le stock déjà accumulé dans les réserves reste en plus : il ne réduit pas la nouvelle provision mensuelle. Les placements partiels sont mutualisés sur le compte commun pour éviter des allers-retours inutiles entre les deux comptes.
 
 Exemple : 1 000 € d’avances de janvier sont placés en décembre. Si janvier prévoit 600 € de dépenses courantes et 400 € de réserves entièrement financées, BUDG proposera 600 € à rapatrier et affectera 400 € aux réserves sur le livret. Les anciennes réserves sont conservées en plus. Les placements, les retours et les affectations figurent dans les sauvegardes et le journal ; ils ne sont ni des dépenses ni de nouveaux revenus. Une avance utilisée avant son mois et toujours sur le livret fait apparaître le rapatriement nécessaire.
+
+## Remboursements et autres entrées exceptionnelles dans le pot
+
+Dans **Pot commun**, **Ajouter de l’argent au pot** enregistre une somme déjà reçue sur le compte carte, avec son montant exact, sa date et son libellé. Deux virements bancaires se saisissent en deux entrées distinctes. Ils augmentent immédiatement le pot et le solde bancaire, sans attendre la clôture du mois et sans modifier les salaires, les contributions personnelles ou les dépenses.
+
+**Où est votre pot commun ?** distingue la part sur le compte carte et celle sur le livret. **Placer le pot sur le livret** et **Rapatrier une partie du pot** confirment uniquement des virements déjà effectués dans la banque ; ils acceptent un montant partiel et ne changent pas le disponible du pot. La vue d’ensemble inclut aussi le pot dans les virements à faire.
+
+Un renfort du pot vers une enveloppe Réserve conserve sur le livret la part qui y était déjà placée, sans virement aller-retour. Pour un budget courant ou un achat payé avec la carte, BUDG signale la somme à rapatrier si nécessaire. Les anciennes réserves et les nouvelles provisions mensuelles gardent leurs règles de financement.
+
+Le journal et les rapports identifient les **Entrées exceptionnelles** séparément des dépenses, des contributions et des transferts internes. Les corrections restent auditées ; une entrée déjà utilisée ne peut pas être supprimée si elle rend le pot négatif. Les entrées des mois clôturés sont verrouillées et sont incluses dans les archives et les sauvegardes. Le compte lecteur consulte les données sans ajouter, corriger ou déplacer d’argent.
 
 ## Clôture et historique
 

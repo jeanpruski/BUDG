@@ -26,6 +26,7 @@ export function EnvelopePotTransfers({ budget, line, actions, readOnly = false, 
           <li className="envelope-expense" key={transfer.id}>
             <div className="envelope-expense-description">
               <span>{transfer.note || "Depuis le pot commun"}</span>
+              {(transfer.savingsCents ?? 0) > 0 && <small>{euro(transfer.savingsCents!)} affectés sur le livret, sans virement bancaire</small>}
               <time dateTime={transfer.date}>{displayDate(transfer.date)} · Transfert interne</time>
             </div>
             <strong>+{euro(transfer.amountCents)}</strong>

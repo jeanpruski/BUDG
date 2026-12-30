@@ -12,7 +12,7 @@ export type HistoryJournalEntry = {
   envelopeLabel: string;
   description: string;
   amountCents: number;
-  source: "envelope" | "pot" | "transfer" | "billRelease" | "billReopen" | "advanceUse" | "bankTransfer";
+  source: "envelope" | "pot" | "transfer" | "billRelease" | "billReopen" | "advanceUse" | "bankTransfer" | "potIncome";
 };
 const internalEntry = (entry: HistoryJournalEntry) => entry.source === "bankTransfer" || entry.source === "transfer" || entry.source === "billRelease" || entry.source === "billReopen" || entry.source === "advanceUse";
 
@@ -82,7 +82,7 @@ export function historyJournalEntries(state: AppState): HistoryJournalEntry[] {
     const budget = budgets.find((budget) => budget.id === transfer.month)!;
     for (const allocation of transfer.allocations) entries.push({
       id: `bank:${transfer.id}:${bankAllocationKey(allocation)}`, date: transfer.date, month: transfer.month,
-      monthLabel: budget.label, envelopeKey: allocation.advanceId ? `advance:${allocation.advanceId}` : `envelope:${allocation.lineId}`,
+      monthLabel: budget.label, envelopeKey: allocation.pot ? "pot" : allocation.advanceId ? `advance:${allocation.advanceId}` : `envelope:${allocation.lineId}`,
       envelopeLabel: bankAllocationLabel(state, allocation, transfer.month),
       description: `${transfer.direction === "TO_SAVINGS" ? "Compte carte → Livret" : "Livret → Compte carte"}${transfer.note ? ` · ${transfer.note}` : ""}`,
       amountCents: allocation.amountCents, source: "bankTransfer",
@@ -93,6 +93,10 @@ export function historyJournalEntries(state: AppState): HistoryJournalEntry[] {
     monthLabel: monthLabels.get(assignment.month) || monthLabel(assignment.month), envelopeKey: `envelope:${allocation.lineId}`,
     envelopeLabel: bankAllocationLabel(state, allocation, assignment.month),
     description: "Avance affectée à la réserve sur le livret · aucun virement bancaire", amountCents: allocation.amountCents, source: "bankTransfer",
+  });
+  for (const income of state.potIncomes) entries.push({
+    id: `pot-income:${income.id}`, date: income.date, month: income.month, monthLabel: monthLabels.get(income.month) || monthLabel(income.month),
+    envelopeKey: "pot", envelopeLabel: "Pot commun", description: income.description, amountCents: income.amountCents, source: "potIncome",
   });
   return entries.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
 }
@@ -108,7 +112,7 @@ export function filterHistoryJournal(
   return entries.filter((entry) =>
     (!filters.month || entry.month === filters.month) &&
     (!filters.envelope || entry.envelopeKey === filters.envelope) &&
-    (!filters.kind || (filters.kind === "transfers" ? internalEntry(entry) : !internalEntry(entry))) &&
+    (!filters.kind || (filters.kind === "transfers" ? internalEntry(entry) : filters.kind === "incomes" ? entry.source === "potIncome" : !internalEntry(entry) && entry.source !== "potIncome")) &&
     (!query || normalize(`${entry.description} ${entry.envelopeLabel} ${internalEntry(entry) ? "transfert interne pot commun" : ""}`).includes(query)),
   );
 }
@@ -139,7 +143,8 @@ export function HistoryJournal({ state }: { state: AppState }) {
       .sort((a, b) => a.label.localeCompare(b.label, "fr"));
   }, [entries]);
   const rows = filterHistoryJournal(entries, { search, month, envelope, kind });
-  const totalCents = rows.reduce((sum, entry) => sum + (internalEntry(entry) ? 0 : entry.amountCents), 0);
+  const totalCents = rows.reduce((sum, entry) => sum + (internalEntry(entry) || entry.source === "potIncome" ? 0 : entry.amountCents), 0);
+  const receivedCents = rows.filter((entry) => entry.source === "potIncome").reduce((sum, entry) => sum + entry.amountCents, 0);
   const transferredCents = rows.reduce((sum, entry) => sum + (internalEntry(entry) ? entry.amountCents : 0), 0);
   const visibleRows = rows.slice(0, visibleCount);
   return (
@@ -152,6 +157,7 @@ export function HistoryJournal({ state }: { state: AppState }) {
         <p className="history-journal-total" aria-live="polite" aria-atomic="true">
           <span>{rows.length} {rows.length === 1 ? "opération" : "opérations"} · Dépenses filtrées</span>
           <strong>{euro(totalCents)}</strong>
+          {receivedCents > 0 && <span>Entrées exceptionnelles : {euro(receivedCents)}</span>}
           {transferredCents > 0 && <span>Transferts internes : {euro(transferredCents)}</span>}
         </p>
       </div>
@@ -184,6 +190,7 @@ export function HistoryJournal({ state }: { state: AppState }) {
             onChange={(event) => { setKind(event.target.value); setVisibleCount(PAGE_SIZE); }}>
             <option value="">Tout</option>
             <option value="expenses">Dépenses</option>
+            <option value="incomes">Entrées exceptionnelles</option>
             <option value="transfers">Transferts internes</option>
           </select>
         </label>
@@ -199,10 +206,11 @@ export function HistoryJournal({ state }: { state: AppState }) {
                   <span className={entry.source === "pot" ? "history-journal-pot" : ""}>
                     {entry.source === "bankTransfer" ? entry.envelopeLabel : (entry.source === "billRelease" || entry.source === "advanceUse") ? `${entry.envelopeLabel} → Pot commun` : internalEntry(entry) ? `Pot commun → ${entry.envelopeLabel}` : entry.envelopeLabel}
                   </span>
+                  {entry.source === "potIncome" && <span className="badge green">Entrée exceptionnelle</span>}
                   {internalEntry(entry) && <span className="pot-transfer-tag">Transfert interne</span>}
                 </div>
               </div>
-              <strong className="history-journal-amount">{internalEntry(entry) ? "↔" : "−"}{euro(entry.amountCents)}</strong>
+              <strong className={`history-journal-amount${entry.source === "potIncome" ? " text-green" : ""}`}>{internalEntry(entry) ? "↔" : entry.source === "potIncome" ? "+" : "−"}{euro(entry.amountCents)}</strong>
             </li>
           ))}
         </ol>

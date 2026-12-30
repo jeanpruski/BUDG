@@ -14,6 +14,7 @@ import potTransferMigrationSql from "./migrations/004_pot_transfers.sql";
 import billClosureMigrationSql from "./migrations/005_bill_closures.sql";
 import envelopeMonthMigrationSql from "./migrations/006_envelope_months.sql";
 import advanceMigrationSql from "./migrations/007_advance_payments.sql";
+import potIncomeMigrationSql from "./migrations/011_pot_incomes.sql";
 import advanceSavingsMigrationSql from "./migrations/010_advance_savings.sql";
 import savingsMigrationSql from "./migrations/009_savings_account.sql";
 import scheduledMigrationSql from "./migrations/008_scheduled_expenses.sql";
@@ -66,6 +67,7 @@ export async function migrate(pool: Pool) {
     await client.query(scheduledMigrationSql);
     await client.query(savingsMigrationSql);
     await client.query(advanceSavingsMigrationSql);
+    await client.query(potIncomeMigrationSql);
     await client.query("COMMIT");
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }

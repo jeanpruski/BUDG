@@ -21,6 +21,19 @@ export function ReserveBankPanel({ budget, position, actions, readOnly = false }
   </div>;
 }
 
+export function PotBankPanel({ state, actions, readOnly = false }: { state: AppState; actions: Actions; readOnly?: boolean }) {
+  const pot = bankAccounts(state).pot, editable = !readOnly && state.budget.status === "ACTIVE";
+  return <section className="panel pot-bank-panel" aria-label="Emplacement du pot commun">
+    <div><h2>Où est votre pot commun ?</h2><p>Le pot reste disponible pour vos projets, quel que soit le compte où il est conservé.</p></div>
+    <dl><div><dt>Sur le compte carte</dt><dd>{euro(pot.onCheckingCents)}</dd></div><div><dt>Sur le livret</dt><dd>{euro(pot.savedCents)}</dd></div></dl>
+    {pot.toReturnCents > 0 && <p className="bank-return-note">{euro(pot.toReturnCents)} à rapatrier pour les dépenses ou les enveloppes alimentées.</p>}
+    {editable && actions.accountTransfer && <div className="bank-accounts-actions">
+      {pot.toPlaceCents > 0 && <button className="primary" onClick={() => actions.accountTransfer?.("TO_SAVINGS", undefined, true)}><ArrowUpRight size={17} />Placer le pot sur le livret</button>}
+      {pot.savedCents > 0 && <button className="secondary" onClick={() => actions.accountTransfer?.("TO_CHECKING", undefined, true)}><ArrowDownLeft size={17} />Rapatrier une partie du pot</button>}
+    </div>}
+  </section>;
+}
+
 export function BankAccounts({ state, actions, readOnly = false }: { state: AppState; actions?: Actions; readOnly?: boolean }) {
   const accounts = bankAccounts(state), future = nextMonthBankPlan(state), summary = budgetSummary(state.budget);
   const plans = state.scheduledExpenses.filter((entry) => entry.month === state.budget.id).reduce((sum, entry) => sum + entry.amountCents, 0);
@@ -36,7 +49,7 @@ export function BankAccounts({ state, actions, readOnly = false }: { state: AppS
         detail="Enveloppes et pot commun disponibles sur ce compte"
         projection={plans > 0 ? { label: "Après paiements prévus ce mois", value: euro(accounts.checkingExcludingAdvancesCents - plans), negative: accounts.checkingExcludingAdvancesCents - plans < 0 } : undefined} />
       <Metric icon={Landmark} label="Livret commun" value={euro(accounts.savingsCents)} tone="green"
-        detail={`${euro(accounts.reserveSavingsCents)} de réserves · ${euro(accounts.futureSavingsCents)} pour le mois prochain${inUseOnSavings > 0 ? ` · ${euro(inUseOnSavings)} pour le mois courant` : ""}`} />
+        detail={`${euro(accounts.reserveSavingsCents)} de réserves · ${euro(accounts.potSavingsCents)} de pot commun · ${euro(accounts.futureSavingsCents)} pour le mois prochain${inUseOnSavings > 0 ? ` · ${euro(inUseOnSavings)} pour le mois courant` : ""}`} />
     </div>
     <div className="bank-accounts-footer"><span>Total commun <strong>{euro(accounts.totalCents)}</strong></span>
       <span>Encore à verser ce mois <strong>{euro(summary.missingCents)}</strong></span></div>
@@ -45,7 +58,7 @@ export function BankAccounts({ state, actions, readOnly = false }: { state: AppS
         {accounts.toPlaceCents === 0 && accounts.toReturnCents === 0 && <span className="bank-plan-done"><CheckCircle2 size={16} aria-hidden="true" />Tout est à jour</span>}</div>
       {(accounts.toPlaceCents > 0 || accounts.toReturnCents > 0) && <div className="bank-plan-now">
         {accounts.toPlaceCents > 0 && <div className="bank-plan-operation"><span className="bank-plan-icon"><ArrowUpRight size={20} aria-hidden="true" /></span><div><h3>Compte carte → Livret</h3>
-          <p>{euro(accounts.reserveToPlaceCents)} de réserves · {euro(accounts.advanceToPlaceCents)} d’avances</p></div><strong>{euro(accounts.toPlaceCents)}</strong>
+          <p>{euro(accounts.reserveToPlaceCents)} de réserves · {euro(accounts.advanceToPlaceCents)} d’avances · {euro(accounts.pot.toPlaceCents)} de pot commun</p></div><strong>{euro(accounts.toPlaceCents)}</strong>
           {editable && actions?.accountTransfer && <button type="button" className="primary" onClick={() => actions.accountTransfer?.("TO_SAVINGS")}>Placer sur le livret</button>}</div>}
         {accounts.toReturnCents > 0 && <div className="bank-plan-operation bank-plan-return"><span className="bank-plan-icon"><ArrowDownLeft size={20} aria-hidden="true" /></span><div><h3>Livret → Compte carte</h3>
           <p>Pour les dépenses du mois et les paiements prévus</p></div><strong>{euro(accounts.toReturnCents)}</strong>
