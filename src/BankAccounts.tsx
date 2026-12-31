@@ -44,14 +44,15 @@ export function BankAccounts({ state, actions, readOnly = false }: { state: AppS
   const editable = !readOnly && state.budget.status === "ACTIVE";
   const entries = [...state.accountTransfers].sort((a, b) => b.order - a.order);
   const inUseOnSavings = accounts.advanceSavingsCents - accounts.futureSavingsCents;
+  const showExcludingAdvances = accounts.checkingCents !== accounts.checkingExcludingAdvancesCents;
   return <section className="bank-accounts" aria-label="Comptes bancaires">
-    <div className="bank-account-metrics">
+    <div className={showExcludingAdvances ? "bank-account-metrics has-advances" : "bank-account-metrics"}>
       <Metric icon={Wallet} label="Compte commun avec carte" value={euro(accounts.checkingCents)} tone={accounts.checkingCents < 0 ? "amber" : "green"}
-        detail={`Dont ${euro(accounts.advancesOnCheckingCents)} d’avances pour le mois prochain`}
+        detail={showExcludingAdvances ? `Dont ${euro(accounts.advancesOnCheckingCents)} d’avances pour le mois prochain` : undefined}
         projection={plans > 0 ? { label: "Après paiements prévus ce mois", value: euro(accounts.checkingCents - plans), negative: accounts.checkingCents - plans < 0 } : undefined} />
-      <Metric icon={Wallet} label="Compte carte hors avances" value={euro(accounts.checkingExcludingAdvancesCents)} tone={accounts.checkingExcludingAdvancesCents < 0 ? "amber" : "green"}
+      {showExcludingAdvances && <Metric icon={Wallet} label="Compte carte hors avances" value={euro(accounts.checkingExcludingAdvancesCents)} tone={accounts.checkingExcludingAdvancesCents < 0 ? "amber" : "green"}
         detail="Enveloppes et pot commun disponibles sur ce compte"
-        projection={plans > 0 ? { label: "Après paiements prévus ce mois", value: euro(accounts.checkingExcludingAdvancesCents - plans), negative: accounts.checkingExcludingAdvancesCents - plans < 0 } : undefined} />
+        projection={plans > 0 ? { label: "Après paiements prévus ce mois", value: euro(accounts.checkingExcludingAdvancesCents - plans), negative: accounts.checkingExcludingAdvancesCents - plans < 0 } : undefined} />}
       <Metric icon={Landmark} label="Livret commun" value={euro(accounts.savingsCents)} tone="green"
         detail={`${euro(accounts.reserveSavingsCents)} de réserves · ${euro(accounts.potSavingsCents)} de pot commun · ${euro(accounts.futureSavingsCents)} pour le mois prochain${inUseOnSavings > 0 ? ` · ${euro(inUseOnSavings)} pour le mois courant` : ""}`} />
     </div>

@@ -112,6 +112,20 @@ describe("avances placées sur le livret", () => {
     expect(s.version).toBe(13); expect(s.accountTransfers).toEqual(before.accountTransfers); expect(s.savingsAssignments).toEqual([]);
     expect(bankAccounts(s).futureSavingsCents).toBe(0); expect(s.budget).toEqual(before.budget);
   });
+  it("masque le solde hors avances uniquement quand les deux soldes carte sont identiques", () => {
+    const render = (state: AppState) => renderToStaticMarkup(<BankAccounts state={state} actions={actions} />);
+    const parked = park(setup());
+    for (const state of [parked, startNextMonth(closeMonth(parked))]) {
+      const html = render(state);
+      expect(html).toContain("Compte commun avec carte");
+      expect(html).toContain("Livret commun");
+      expect(html).not.toContain("Compte carte hors avances");
+      expect(html).not.toContain("d’avances pour le mois prochain");
+    }
+    const returned = saveAccountTransfer(parked, { id: "one-cent", direction: "TO_CHECKING", date: "2026-12-24",
+      allocations: [{ advanceId: "advance-0", amountCents: 1 }], note: "" });
+    expect(render(returned)).toContain("Compte carte hors avances");
+  });
   it("affiche les trois soldes en premier et le plan de virements, sans écriture pour les lecteurs", () => {
     const s = park(setup(), [30000, 10000]);
     const html = renderToStaticMarkup(<Dashboard state={s} actions={actions} readOnly />);
