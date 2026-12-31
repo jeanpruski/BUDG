@@ -1,5 +1,5 @@
 import { savePotIncome, removePotIncome } from "../src/store";
-import { saveAccountTransfer, reverseAccountTransfer } from "../src/bankTransfers";
+import { saveAccountTransfer, reverseAccountTransfer, saveEarlyReturn } from "../src/bankTransfers";
 import { bankAccounts } from "../src/domain";
 import { randomUUID } from "node:crypto";
 import { readFile, mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
@@ -846,6 +846,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("API et transactions PostgreSQL 
     state = await saveBudget(pool, startNextMonth(state), state.revision, editor);
     expect(bankAccounts(state)).toMatchObject({ savingsCents: 10000, toPlaceCents: 0 });
     await expect(saveBudget(pool, { ...state, accountTransfers: [] }, state.revision, editor)).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("accepte le rapatriement de fin de mois après clôture sans réécrire l’archive", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-08-31T12:00:00Z"));
+      let state = saveLine(budget(), { id: "food", name: "Courses", kind: "VARIABLE", expenseGroup: "DAILY_LIFE", plannedCents: 10000 });
+      for (const member of budgetSummary(state.budget).balances)
+        state = savePayment(state, { id: member.id, memberId: member.id, amountCents: member.remaining, date: "2026-08-01", note: "" });
+      state = saveAdvancePayment(state, { id: "early", memberId: state.members[0].id, amountCents: 5000, receivedMonth: "2026-08", month: "2026-09", date: "2026-08-25", note: "" });
+      state = saveAccountTransfer(state, { id: "park", direction: "TO_SAVINGS", date: "2026-08-25", allocations: [{ advanceId: "early", amountCents: 5000 }], note: "" });
+      state = await saveBudget(pool, closeMonth(state), 0, editor);
+      const archive = async () => (await pool.query("SELECT snapshot FROM budg_monthly_archives WHERE month='2026-08'")).rows[0].snapshot;
+      const snapshot = await archive();
+      const returned = saveEarlyReturn(state, 5000, "2026-08-31");
+      await expect(saveBudget(pool, returned, state.revision, viewer)).rejects.toMatchObject({ status: 403 });
+      state = await saveBudget(pool, returned, state.revision, editor);
+      expect(await archive()).toEqual(snapshot);
+      const audit = (await pool.query("SELECT * FROM budg_audit ORDER BY id")).rows;
+      const restored = parseServerSnapshot({ format: "BUDG_SERVER_BACKUP", version: 1, kind: "daily", month: state.budget.id, createdAt: new Date().toISOString(), timeZone: config.timeZone, state, audit });
+      state = await saveBudget(pool, startNextMonth(restored.state), state.revision, editor);
+      expect(bankAccounts(state)).toMatchObject({ savingsCents: 0, toReturnCents: 0 });
+    } finally { vi.useRealTimers(); }
   });
 
   it("conserve les avances placées et affecte les nouvelles réserves à l’ouverture du mois, avec audit restaurable", async () => {

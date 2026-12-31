@@ -1,7 +1,7 @@
 import { PotIncomeForm } from "./PotIncomeForm";
-import { BankTransferForm } from "./BankTransferForm";
-import { nextMonthBankPlan } from "./futureBudget";
-import { saveAccountTransfer, reverseAccountTransfer } from "./bankTransfers";
+import { BankTransferForm, EarlyReturnForm } from "./BankTransferForm";
+import { earlyReturnPlan, nextMonthBankPlan } from "./futureBudget";
+import { saveAccountTransfer, saveEarlyReturn, reverseAccountTransfer } from "./bankTransfers";
 import { MonthProgress } from "./MonthProgress";
 import { AuthenticationGate, SessionControls } from "./auth";
 import { BrandMark } from "./BrandMark";
@@ -116,6 +116,7 @@ type View =
   | "history"
   | "settings";
 type Dialog =
+  | { type: "earlyReturn" }
   | { type: "accountTransfer"; direction: "TO_SAVINGS" | "TO_CHECKING"; lineId?: string; potOnly?: boolean }
   | { type: "line"; line?: BudgetLine; template?: BudgetLine }
   | { type: "lineAmount"; lineId: string }
@@ -366,6 +367,7 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
     potIncome: (income) => open({ type: "potIncome", income }),
     removePotIncome: (id) => confirm("Supprimer cette entrée du pot ?", "Cette correction retire la somme des soldes calculés. Sa trace reste dans le journal. Une entrée déjà utilisée ne peut pas être retirée si elle rend le pot négatif.", (s) => removePotIncome(s, id)),
     potExpense: (expense) => open({ type: "potExpense", expense }),
+    earlyReturn: () => open({ type: "earlyReturn" }),
     accountTransfer: (direction, lineId, potOnly) => open({ type: "accountTransfer", direction, lineId, potOnly }),
     reverseAccountTransfer: (id) => confirm("Annuler cette saisie de virement ?", "Cette correction sera conservée dans le journal. Aucun virement bancaire ne sera effectué. Utilisez-la uniquement si la saisie ne correspond pas au mouvement réel.", (s) => reverseAccountTransfer(s, id)),
     potTransfer: (lineId) => open({ type: "potTransfer", lineId }),
@@ -1058,7 +1060,8 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
                   if (ok && dialog.mode === "open" && current.current) {
                     const needsReturn = bankAccounts(current.current).toReturnCents > 0;
                     setView(needsReturn ? "dashboard" : "budget");
-                    if (needsReturn) actions.accountTransfer?.("TO_CHECKING");
+                    if (earlyReturnPlan(current.current)) actions.earlyReturn?.();
+                    else if (needsReturn) actions.accountTransfer?.("TO_CHECKING");
                   }
                 });
               })
@@ -1146,6 +1149,14 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
           </Modal>
         );
       })()}
+      {!readOnly && dialog?.type === "earlyReturn" && (
+        <Modal title="Rapatrier pour le mois prochain" close={closeDialog}>
+          {activeDialogError}
+          <EarlyReturnForm state={state} busy={busy} submit={(amount, date) => {
+            void submit((s) => saveEarlyReturn(s, amount, date), "Virement confirmé. La somme est réservée au mois prochain.");
+          }} />
+        </Modal>
+      )}
       {!readOnly && dialog?.type === "accountTransfer" && (
         <Modal title={dialog.direction === "TO_SAVINGS" ? "Mettre de côté sur le livret" : "Rapatrier sur le compte carte"} close={closeDialog}>
           {activeDialogError}

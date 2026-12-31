@@ -79,10 +79,9 @@ export function historyJournalEntries(state: AppState): HistoryJournalEntry[] {
     monthLabel: monthLabels.get(use.month) || monthLabel(use.month), envelopeKey: "advance", envelopeLabel: "Avance du mois prochain",
     description: use.note || "Avance rendue disponible dans le pot commun", amountCents: use.amountCents, source: "advanceUse" });
   for (const transfer of state.accountTransfers) {
-    const budget = budgets.find((budget) => budget.id === transfer.month)!;
     for (const allocation of transfer.allocations) entries.push({
       id: `bank:${transfer.id}:${bankAllocationKey(allocation)}`, date: transfer.date, month: transfer.month,
-      monthLabel: budget.label, envelopeKey: allocation.pot ? "pot" : allocation.advanceId ? `advance:${allocation.advanceId}` : `envelope:${allocation.lineId}`,
+      monthLabel: monthLabels.get(transfer.month) ?? monthLabel(transfer.month), envelopeKey: allocation.pot ? "pot" : allocation.advanceId ? `advance:${allocation.advanceId}` : `envelope:${allocation.lineId}`,
       envelopeLabel: bankAllocationLabel(state, allocation, transfer.month),
       description: `${transfer.direction === "TO_SAVINGS" ? "Compte carte → Livret" : "Livret → Compte carte"}${transfer.note ? ` · ${transfer.note}` : ""}`,
       amountCents: allocation.amountCents, source: "bankTransfer",

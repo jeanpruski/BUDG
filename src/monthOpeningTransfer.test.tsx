@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppState, bankAccounts, budgetSummary, euro } from "./domain";
-import { checkAccountTransferChanges, saveAccountTransfer } from "./bankTransfers";
-import { nextMonthBankPlan } from "./futureBudget";
+import { AppState, bankAccounts, budgetSummary, euro, lastDayOfMonth, savingsLedgerPositions, validateState } from "./domain";
+import { checkAccountTransferChanges, saveAccountTransfer, reverseAccountTransfer, saveEarlyReturn } from "./bankTransfers";
+import { earlyReturnPlan, nextMonthBankPlan } from "./futureBudget";
 import { applyDueScheduledPayments } from "./scheduledPayments";
 import { closeMonth, configureHousehold, finishEnvelopeMonth, initialState, saveAdvancePayment, saveExpense, saveLine, saveLineAmount, savePayment, saveScheduledExpense, startNextMonth } from "./store";
 import { MonthlyIncomeForm } from "./forms";
-import { BankTransferForm } from "./BankTransferForm";
+import { historyJournalEntries } from "./HistoryJournal";
+import { BankTransferForm, EarlyReturnForm } from "./BankTransferForm";
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2027-01-03T12:00:00+01:00")); });
 afterEach(() => vi.useRealTimers());
@@ -95,5 +96,66 @@ describe("rapatriement proposé à la clôture", () => {
     const html = form(open(december()));
     expect(html).toContain("1er janvier 2027"); expect(html).toContain(euro(160000));
     expect(html).not.toContain("<form");
+  });
+});
+
+describe("rapatriement du dernier jour", () => {
+  const date = "2026-12-31";
+  beforeEach(() => vi.setSystemTime(new Date("2026-12-31T12:00:00+01:00")));
+  it("suit le calendrier de Paris et les années bissextiles", () => {
+    expect(lastDayOfMonth("2028-02")).toBe("2028-02-29");
+    expect(lastDayOfMonth("2027-02")).toBe("2027-02-28");
+    expect(lastDayOfMonth("2027-04")).toBe("2027-04-30");
+    const s = december();
+    vi.setSystemTime(new Date("2026-12-30T22:59:59Z"));
+    expect(earlyReturnPlan(s)).toBeNull();
+    vi.setSystemTime(new Date("2026-12-30T23:00:00Z"));
+    expect(earlyReturnPlan(s)?.month).toBe("2027-01");
+    vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
+    expect(earlyReturnPlan(s)).toBeNull();
+    expect(() => saveEarlyReturn(s, 100, date)).toThrow();
+  });
+  it.each(["active", "closed", "opened"])("garde le prêt et les réserves cohérents, étape %s", (step) => {
+    const dec = december();
+    const s = step === "opened" ? open(dec) : step === "closed" ? closeMonth(dec) : dec;
+    const before = bankAccounts(s);
+    expect(earlyReturnPlan(s)).toMatchObject({ toReturnCents: 160000, mortgageReturnCents: 100000 });
+    expect(() => saveEarlyReturn(s, 160001, date)).toThrow();
+    const partial = saveEarlyReturn(s, 50000, date);
+    expect(earlyReturnPlan(partial)?.toReturnCents).toBe(110000);
+    const returned = saveEarlyReturn(partial, 110000, date);
+    expect(returned.budget).toEqual(s.budget);
+    expect(validateState(JSON.parse(JSON.stringify(returned)))).toEqual(returned);
+    expect(bankAccounts(returned)).toMatchObject({ advanceToPlaceCents: 0, checkingCents: before.checkingCents + 160000, savingsCents: before.savingsCents - 160000, totalCents: before.totalCents });
+    expect(earlyReturnPlan(returned)).toBeNull();
+    expect(() => saveEarlyReturn(returned, 1, date)).toThrow();
+    if (step !== "opened") {
+      expect(bankAccounts(returned).checkingExcludingAdvancesCents).toBe(before.checkingExcludingAdvancesCents);
+      expect(nextMonthBankPlan(returned)).toMatchObject({ toReturnCents: 0, retainedCents: 20000 });
+    }
+    const january = step === "opened" ? returned : open(returned);
+    expect(bankAccounts(january)).toMatchObject({ toReturnCents: 0, mortgageReturnCents: 0, savingsCents: 60000 });
+    expect(january.budget.expenses).toHaveLength(0);
+    expect(bankAccounts(january).lines.find(l => l.id === "credit")?.savedCents).toBe(20000);
+  });
+  it("préserve le bilan clôturé, laisse une trace datée et permet une correction", () => {
+    const closed = closeMonth(december());
+    const next = saveEarlyReturn(closed, 160000, date);
+    expect(savingsLedgerPositions(next, "2026-12")).toEqual(savingsLedgerPositions(closed));
+    expect(historyJournalEntries(next).some(row => row.date === date && row.month === "2027-01" && row.source === "bankTransfer")).toBe(true);
+    const undone = reverseAccountTransfer(next, next.accountTransfers.at(-1)!.id);
+    expect(bankAccounts(undone)).toEqual(bankAccounts(closed));
+    expect(earlyReturnPlan(undone)?.toReturnCents).toBe(160000);
+    const forged = structuredClone(next);
+    forged.accountTransfers.at(-1)!.allocations[1].amountCents++;
+    expect(() => checkAccountTransferChanges(closed, forged)).toThrow();
+    expect(() => validateState({ ...next, accountTransfers: next.accountTransfers.map(a => a.earlyFor ? { ...a, date: "2026-12-30" } : a) })).toThrow();
+  });
+  it("ne retire rien si seules les réserves sont placées et demande une confirmation explicite", () => {
+    expect(earlyReturnPlan(december(20000))).toBeNull();
+    const html = renderToStaticMarkup(<EarlyReturnForm state={closeMonth(december())} busy={false} submit={vi.fn()} />);
+    expect(html).toContain("31/12/2026");
+    expect(html).toContain('value="1600.00"');
+    expect(html).toContain('disabled=""');
   });
 });

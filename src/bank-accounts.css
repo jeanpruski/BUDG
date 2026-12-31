@@ -50,3 +50,7 @@
   .bank-plan-next dd { text-align: right }
   .bank-plan-next dd small { max-width: 9rem }
 }
+.bank-early-return { margin-top: 1rem; }
+@media (max-width: 760px) {
+  .bank-early-return { width: 100%; font-size: .8rem; }
+}

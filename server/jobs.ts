@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { dateSchema, monthSchema, stateSchema, validateState, nextMonth, type AppState } from "../src/domain";
+import { dateSchema, lastDayOfMonth, monthSchema, stateSchema, validateState, nextMonth, type AppState } from "../src/domain";
 import { captureMonthlyArchives } from "./storage";
 
 type JobConfig = { backupDir: string; timeZone: string };
@@ -61,8 +61,10 @@ const auditSchema = z.object({
     if (operation === null) continue;
     const result = operationSchemas[entry.entity_type].safeParse(operation);
     const advancePayment = entry.entity_type === "payment" && typeof operation.advanceId === "string";
+    const earlyReturn = entry.entity_type === "accountTransfer" && operation.earlyFor === entry.entity_month &&
+      operation.month === entry.entity_month && result.success && result.data.date === lastDayOfMonth(result.data.date.slice(0, 7));
     if (!result.success || result.data.id !== entry.entity_id ||
-        (advancePayment ? nextMonth(result.data.date.slice(0, 7)) !== entry.entity_month : result.data.date.slice(0, 7) !== entry.entity_month))
+        (advancePayment || earlyReturn ? nextMonth(result.data.date.slice(0, 7)) !== entry.entity_month : result.data.date.slice(0, 7) !== entry.entity_month))
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Opération du journal invalide." });
     if (entry.entity_type === "billClosure") {
       const closure = operationSchemas.billClosure.safeParse(operation);

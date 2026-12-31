@@ -1,4 +1,5 @@
-import { nextMonthBankPlan } from "./futureBudget";
+import { canReverseAccountTransfer } from "./bankTransfers";
+import { earlyReturnPlan, nextMonthBankPlan } from "./futureBudget";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Landmark, Wallet } from "lucide-react";
 import { AppState, Budget, ReserveBankPosition, bankAccounts, bankAllocationLabel, budgetSummary, euro, monthLabel } from "./domain";
 import { Metric, displayDate } from "./ui";
@@ -37,6 +38,8 @@ export function PotBankPanel({ state, actions, readOnly = false }: { state: AppS
 
 export function BankAccounts({ state, actions, readOnly = false }: { state: AppState; actions?: Actions; readOnly?: boolean }) {
   const accounts = bankAccounts(state), future = nextMonthBankPlan(state), summary = budgetSummary(state.budget);
+  const early = earlyReturnPlan(state);
+  const alreadyOpened = early?.month === state.budget.id;
   const plans = state.scheduledExpenses.filter((entry) => entry.month === state.budget.id).reduce((sum, entry) => sum + entry.amountCents, 0);
   const editable = !readOnly && state.budget.status === "ACTIVE";
   const entries = [...state.accountTransfers].sort((a, b) => b.order - a.order);
@@ -56,20 +59,25 @@ export function BankAccounts({ state, actions, readOnly = false }: { state: AppS
       <span>Encore à verser ce mois <strong>{euro(summary.missingCents)}</strong></span></div>
     <section className="bank-transfer-plan" aria-labelledby="bank-transfer-plan-title">
       <div className="bank-plan-heading"><div><span className="eyebrow">LES COMPTES AU CLAIR</span><h2 id="bank-transfer-plan-title">Virements à faire</h2></div>
-        {accounts.toPlaceCents === 0 && accounts.toReturnCents === 0 && <span className="bank-plan-done"><CheckCircle2 size={16} aria-hidden="true" />Tout est à jour</span>}</div>
+        {!early && accounts.toPlaceCents === 0 && accounts.toReturnCents === 0 && <span className="bank-plan-done"><CheckCircle2 size={16} aria-hidden="true" />Tout est à jour</span>}</div>
       {(accounts.toPlaceCents > 0 || accounts.toReturnCents > 0) && <div className="bank-plan-now">
         {accounts.toPlaceCents > 0 && <div className="bank-plan-operation"><span className="bank-plan-icon"><ArrowUpRight size={20} aria-hidden="true" /></span><div><h3>Compte carte → Livret</h3>
           <p>{euro(accounts.reserveToPlaceCents)} de réserves · {euro(accounts.advanceToPlaceCents)} d’avances · {euro(accounts.pot.toPlaceCents)} de pot commun</p></div><strong>{euro(accounts.toPlaceCents)}</strong>
           {editable && actions?.accountTransfer && <button type="button" className="primary" onClick={() => actions.accountTransfer?.("TO_SAVINGS")}>Placer sur le livret</button>}</div>}
         {accounts.toReturnCents > 0 && <div className="bank-plan-operation bank-plan-return"><span className="bank-plan-icon"><ArrowDownLeft size={20} aria-hidden="true" /></span><div><h3>Livret → Compte carte</h3>
           <p>{accounts.mortgageReturnCents > 0 ? `Dont ${euro(accounts.mortgageReturnCents)} pour le prêt immobilier` : "Pour les dépenses du mois et les paiements prévus"}</p></div><strong>{euro(accounts.toReturnCents)}</strong>
-          {editable && actions?.accountTransfer && <button type="button" className="primary" onClick={() => actions.accountTransfer?.("TO_CHECKING")}>Rapatrier vers le compte carte</button>}</div>}
+          {alreadyOpened ? !readOnly && actions?.earlyReturn && <button type="button" className="primary" onClick={actions.earlyReturn}>Rapatrier pour {monthLabel(early.month)}</button>
+            : editable && actions?.accountTransfer && <button type="button" className="primary" onClick={() => actions.accountTransfer?.("TO_CHECKING")}>Rapatrier vers le compte carte</button>}</div>}
       </div>}
       <div className="bank-plan-next"><div className="bank-plan-next-heading"><h3>À l’ouverture de {monthLabel(future.month)}</h3><span>Selon les avances déjà reçues et placées</span></div>
         <p className="bank-plan-budget">Budget prévu : {euro(future.plannedPaymentsCents)} pour le courant · {euro(future.plannedReservesCents)} de nouvelles réserves.</p>
         <dl><div><dt>À rapatrier pour le compte carte</dt><dd>{euro(future.toReturnCents)}{future.mortgageReturnCents > 0 && <small>dont {euro(future.mortgageReturnCents)} pour le prêt immobilier</small>}</dd></div>
           <div><dt>À laisser pour les nouvelles réserves</dt><dd>{euro(future.retainedCents)}</dd></div>
           <div><dt>Encore à verser pour ce mois</dt><dd>{euro(future.remainingCents)}</dd></div></dl>
+        {early && !alreadyOpened && !readOnly && actions?.earlyReturn &&
+          <button type="button" className="primary bank-early-return" onClick={actions.earlyReturn}>
+            <ArrowDownLeft size={17} aria-hidden="true" />Rapatrier pour {monthLabel(early.month)}
+          </button>}
         <p>Les nouvelles réserves s’ajoutent aux sommes déjà sur le livret. Le montant à rapatrier tient compte des prélèvements prévus et de l’argent déjà sur le compte carte.</p>
       </div>
       {editable && actions?.accountTransfer && accounts.savingsCents > 0 && accounts.toReturnCents === 0 && <button type="button" className="text-button bank-other-transfer" onClick={() => actions.accountTransfer?.("TO_CHECKING")}>Rapatrier un autre montant</button>}
@@ -82,7 +90,7 @@ export function BankAccounts({ state, actions, readOnly = false }: { state: AppS
           <p>{entry.allocations.map((allocation) => `${bankAllocationLabel(state, allocation, entry.month)} : ${euro(allocation.amountCents)}`).join(" · ")}</p>
           {entry.note && <p>{entry.note}</p>}{reversed && <small>Saisie annulée</small>}
         </div><div className="bank-history-amount"><strong>{euro(entry.allocations.reduce((sum, allocation) => sum + allocation.amountCents, 0))}</strong>
-          {editable && !reversed && !entry.reversalOf && entry.month === state.budget.id && actions?.reverseAccountTransfer && <button type="button" className="text-button" aria-label={`Annuler la saisie du virement du ${displayDate(entry.date)} · ${entry.id}`} onClick={() => actions.reverseAccountTransfer?.(entry.id)}>Annuler la saisie</button>}
+          {!readOnly && !reversed && !entry.reversalOf && canReverseAccountTransfer(state, entry) && actions?.reverseAccountTransfer && <button type="button" className="text-button" aria-label={`Annuler la saisie du virement du ${displayDate(entry.date)} · ${entry.id}`} onClick={() => actions.reverseAccountTransfer?.(entry.id)}>Annuler la saisie</button>}
         </div></li>;
       })}</ol>
     </details>}

@@ -39,6 +39,7 @@ import { Empty, Metric, displayDate } from "./ui";
 export type Actions = {
   potIncome?: (income?: PotIncome) => void;
   removePotIncome?: (id: string) => void;
+  earlyReturn?: () => void;
   accountTransfer?: (direction: "TO_SAVINGS" | "TO_CHECKING", lineId?: string, potOnly?: boolean) => void;
   reverseAccountTransfer?: (id: string) => void;
   expense: (lineId?: string, expense?: Expense) => void;

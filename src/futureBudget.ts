@@ -1,4 +1,4 @@
-import { AppState, advanceSummary, advanceSavingsPositions, amountForMonth, nextMonth, sharesFor, bankAccounts, savingsPositions, isMortgage, keepsReserve } from "./domain";
+import { AccountTransfer, today, lastDayOfMonth, AppState, advanceSummary, advanceSavingsPositions, amountForMonth, nextMonth, sharesFor, bankAccounts, savingsPositions, isMortgage, keepsReserve } from "./domain";
 import { membersForMonth, projectNextMonth } from "./store";
 
 /** Plans stay separate from actual receipts and never change the current month. */
@@ -51,4 +51,40 @@ export function nextMonthBankPlan(state: AppState) {
     remainingCents: forecast.remainingCents, receivedCents: forecast.advances.availableCents,
     plannedPaymentsCents: forecast.plannedCents - plannedReservesCents, plannedReservesCents,
     preparedIncomes: forecast.preparedIncomes };
+}
+
+/** Only return money already on the livret for the coming month. Before opening,
+ * the mortgage is still part of the parked advances, not yet a line allocation. */
+export function earlyReturnPlan(state: AppState, date = today()) {
+  const calendar = date.slice(0, 7), month = nextMonth(calendar);
+  if (date !== lastDayOfMonth(calendar)) return null;
+  const opened = state.budget.id === month && state.budget.status === "ACTIVE" &&
+    state.archivedBudgets.some((budget) => budget.id === calendar);
+  if (!opened && state.budget.id !== calendar) return null;
+  const accounts = bankAccounts(state);
+  const sources: AccountTransfer["allocations"] = [];
+  let mortgageReturnCents = 0;
+  if (opened) {
+    for (const line of accounts.lines) {
+      if (line.toReturnCents > 0) sources.push({ lineId: line.id, amountCents: line.toReturnCents });
+    }
+    for (const advance of accounts.advances) {
+      if (advance.month === month && advance.toReturnCents > 0)
+        sources.push({ advanceId: advance.id, amountCents: advance.toReturnCents });
+    }
+    mortgageReturnCents = accounts.mortgageReturnCents;
+  } else {
+    const forecast = nextMonthBankPlan(state);
+    let remaining = accounts.futureSavingsCents - forecast.retainedCents;
+    for (const advance of accounts.advances) {
+      if (advance.month !== month || advance.toReturnCents > 0) continue;
+      const amountCents = Math.min(remaining, advance.savedCents);
+      if (amountCents > 0) sources.push({ advanceId: advance.id, amountCents });
+      remaining -= amountCents;
+    }
+    mortgageReturnCents = forecast.mortgageReturnCents;
+  }
+  const toReturnCents = sources.reduce((sum, part) => sum + part.amountCents, 0);
+  return toReturnCents > 0 ? { date, month, sources, toReturnCents,
+    mortgageReturnCents: Math.min(toReturnCents, mortgageReturnCents) } : null;
 }

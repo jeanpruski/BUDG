@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { AccountTransfer, AppState, bankAccounts, bankAllocationKey, euro, monthLabel, parseMoney, today } from "./domain";
-import { Form } from "./ui";
+import { earlyReturnPlan } from "./futureBudget";
+import { Form, displayDate } from "./ui";
 import "./bank-accounts.css";
 
 export function ReturnSummary({ accounts, month }: {
@@ -67,6 +68,39 @@ export function BankTransferForm({ state, lineId, potOnly = false, direction, bu
       </div>
       <label className="bank-confirm"><input name="confirmed" type="checkbox" required checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span>Le virement a été effectué dans la banque.</span></label>
       <p className="bank-note">Ce transfert conserve les soldes des enveloppes et leur prochaine provision. Il n’ajoute ni dépense ni revenu.</p>
+    </Form>
+  </div>;
+}
+
+export function EarlyReturnForm({ state, busy, submit }: {
+  state: AppState; busy: boolean; submit: (amountCents: number, date: string) => void;
+}) {
+  const plan = earlyReturnPlan(state);
+  const [amount, setAmount] = useState(() => ((plan?.toReturnCents ?? 0) / 100).toFixed(2));
+  const [confirmed, setConfirmed] = useState(false);
+  if (!plan) return <p>Le rapatriement anticipé n’est plus disponible. Consultez la vue d’ensemble pour les virements restants.</p>;
+  const accounts = bankAccounts(state);
+  let cents = 0;
+  try { cents = parseMoney(amount); } catch { /* Invalid while editing. */ }
+  const valid = cents > 0 && cents <= plan.toReturnCents;
+  return <div className="bank-transfer-form">
+    <ReturnSummary accounts={plan} month={plan.month} />
+    <p>Effectuez le virement dans votre banque, puis confirmez ici le montant viré le {displayDate(plan.date)}. Il restera réservé à {monthLabel(plan.month)}.</p>
+    <Form busy={busy} canSubmit={valid && confirmed} button="Confirmer le virement effectué"
+      submit={() => { if (valid && confirmed) submit(cents, plan.date); }}>
+      <label className="field">Montant viré (€)
+        <input type="text" name="amount" inputMode="decimal" maxLength={20} required value={amount}
+          onChange={(event) => { setAmount(event.target.value); setConfirmed(false); }} />
+      </label>
+      {valid ? <div className="bank-transfer-preview" aria-live="polite">
+        <dl>
+          <div><dt>Compte carte après virement</dt><dd>{euro(accounts.checkingCents + cents)}</dd></div>
+          <div><dt>Livret après virement</dt><dd>{euro(accounts.savingsCents - cents)}</dd></div>
+          <div><dt>Reste à rapatrier</dt><dd>{euro(plan.toReturnCents - cents)}</dd></div>
+        </dl>
+      </div> : <p className="text-red" role="alert">Saisissez un montant entre 0,01 € et {euro(plan.toReturnCents)}.</p>}
+      <label className="bank-confirm"><input type="checkbox" required checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+        <span>Le virement a été effectué dans la banque.</span></label>
     </Form>
   </div>;
 }

@@ -1,5 +1,24 @@
-import { AccountTransfer, AppState, accountBalance, bankAccounts, assignSavingsAtMonthOpen, nextMonth, stateSchema, potSummary, budgetSummary, keepsReserve, nextPotOrder, today, validateState } from "./domain";
+import { AccountTransfer, AppState, accountBalance, bankAccounts, bankAllocationKey, monthLabel, assignSavingsAtMonthOpen, nextMonth, stateSchema, potSummary, budgetSummary, keepsReserve, nextPotOrder, today, validateState } from "./domain";
 import { uid } from "./store";
+import { earlyReturnPlan } from "./futureBudget";
+
+function earlyAllocations(plan: NonNullable<ReturnType<typeof earlyReturnPlan>>, amountCents: number) {
+  if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > plan.toReturnCents)
+    throw new Error("Vérifiez le montant encore à rapatrier pour le mois prochain.");
+  let remaining = amountCents;
+  return plan.sources.flatMap((source) => {
+    const amount = Math.min(remaining, source.amountCents);
+    remaining -= amount;
+    return amount ? [{ ...source, amountCents: amount }] : [];
+  });
+}
+
+export function saveEarlyReturn(state: AppState, amountCents: number, date: string) {
+  const plan = earlyReturnPlan(state);
+  if (!plan || plan.date !== date) throw new Error("Le rapatriement anticipé n’est plus disponible. Actualisez la vue d’ensemble.");
+  return saveAccountTransfer(state, { id: uid(), direction: "TO_CHECKING", date, earlyFor: plan.month,
+    allocations: earlyAllocations(plan, amountCents), note: `Rapatriement anticipé pour ${monthLabel(plan.month)}` });
+}
 
 /** Applied on both client and server: old bank entries are immutable; corrections append their inverse. */
 export function checkAccountTransferChanges(before: AppState, after: AppState) {
@@ -21,7 +40,26 @@ export function checkAccountTransferChanges(before: AppState, after: AppState) {
     if (JSON.stringify(addedAssignments) !== JSON.stringify(stateSchema.shape.savingsAssignments.parse(expectedAdded))) throw new Error("L’affectation des avances aux réserves ne correspond pas au financement du nouveau mois.");
   }
   let working = { ...after, accountTransfers: [...before.accountTransfers] };
-  for (const entry of after.accountTransfers.filter((entry) => !before.accountTransfers.some((old) => old.id === entry.id)).sort((a, b) => a.order - b.order)) {
+  const added = after.accountTransfers.filter((entry) => !before.accountTransfers.some((old) => old.id === entry.id)).sort((a, b) => a.order - b.order);
+  for (const entry of added) {
+    if (entry.earlyFor) {
+      const expectedMonth = before.budget.status === "CLOSED" ? nextMonth(before.budget.id) : before.budget.id;
+      if (added.length !== 1 || entry.month !== expectedMonth || entry.order <= before.potSequence ||
+          before.budget.id !== after.budget.id || before.budget.status !== after.budget.status || entry.date !== today())
+        throw new Error("Ce virement anticipé doit être confirmé le dernier jour du mois.");
+      if (entry.reversalOf) {
+        if (!before.accountTransfers.some((old) => old.id === entry.reversalOf && old.earlyFor === entry.earlyFor))
+          throw new Error("Rapatriement à annuler introuvable.");
+      } else {
+        const plan = earlyReturnPlan(before);
+        if (!plan || plan.month !== entry.earlyFor) throw new Error("Aucun rapatriement anticipé à effectuer.");
+        const expected = earlyAllocations(plan, entry.allocations.reduce((total, a) => total + a.amountCents, 0));
+        if (expected.length !== entry.allocations.length || expected.some((part, i) =>
+          bankAllocationKey(part) !== bankAllocationKey(entry.allocations[i]) || part.amountCents !== entry.allocations[i].amountCents))
+          throw new Error("Répartition du rapatriement anticipé invalide.");
+      }
+      continue;
+    }
     if (entry.month !== before.budget.id || before.budget.status !== "ACTIVE" || entry.order <= before.potSequence)
       throw new Error("Les virements doivent être enregistrés dans le mois ouvert et suivre les opérations existantes.");
     if (entry.direction === "TO_SAVINGS" && !entry.reversalOf) {
@@ -71,18 +109,24 @@ export function checkAccountTransferChanges(before: AppState, after: AppState) {
 }
 
 export function saveAccountTransfer(state: AppState, input: Omit<AccountTransfer, "order" | "month" | "reversalOf">): AppState {
-  const entry: AccountTransfer = { ...input, month: state.budget.id, order: nextPotOrder(state) };
+  const month = input.earlyFor && state.budget.status === "CLOSED" ? input.earlyFor : state.budget.id;
+  const entry: AccountTransfer = { ...input, month, order: nextPotOrder(state) };
   const next = validateState({ ...state, potSequence: entry.order, accountTransfers: [...state.accountTransfers, entry] });
   checkAccountTransferChanges(state, next);
   return next;
 }
 
+export function canReverseAccountTransfer(state: AppState, entry: AccountTransfer) {
+  return (state.budget.status === "ACTIVE" && entry.month === state.budget.id) ||
+    (state.budget.status === "CLOSED" && entry.earlyFor === nextMonth(state.budget.id) && entry.month === entry.earlyFor && entry.date === today());
+}
+
 export function reverseAccountTransfer(state: AppState, id: string): AppState {
   const original = state.accountTransfers.find((entry) => entry.id === id);
-  if (!original || original.month !== state.budget.id || original.reversalOf || state.accountTransfers.some((entry) => entry.reversalOf === id))
+  if (!original || !canReverseAccountTransfer(state, original) || original.reversalOf || state.accountTransfers.some((entry) => entry.reversalOf === id))
     throw new Error("Ce virement ne peut plus être annulé dans ce mois.");
   const date = [today(), `${state.budget.id}-${String(new Date(Number(state.budget.id.slice(0, 4)), Number(state.budget.id.slice(5)), 0).getDate())}`].sort()[0];
-  const entry: AccountTransfer = { ...original, id: uid(), date, direction: original.direction === "TO_SAVINGS" ? "TO_CHECKING" : "TO_SAVINGS",
+  const entry: AccountTransfer = { ...original, id: uid(), date, earlyFor: date === original.date ? original.earlyFor : undefined, direction: original.direction === "TO_SAVINGS" ? "TO_CHECKING" : "TO_SAVINGS",
     note: "Annulation de la saisie", reversalOf: id, order: nextPotOrder(state) };
   const next = validateState({ ...state, potSequence: entry.order, accountTransfers: [...state.accountTransfers, entry] });
   checkAccountTransferChanges(state, next);

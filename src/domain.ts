@@ -131,6 +131,7 @@ const savingsAssignmentSchema = z.object({
 });
 const accountTransferSchema = z.object({
   id, month: monthSchema, date: dateSchema,
+  earlyFor: monthSchema.optional(),
   direction: z.enum(["TO_SAVINGS", "TO_CHECKING"]),
   allocations: z.array(bankAllocationSchema).min(1),
   note: z.string().trim().max(200), order,
@@ -239,6 +240,10 @@ export function amountForMonth(
 export function nextMonth(month: string) {
   const [y, m] = month.split("-").map(Number);
   return `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}`;
+}
+export function lastDayOfMonth(month: string) {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
 }
 export function splitAmount(
   amount: number,
@@ -944,7 +949,9 @@ export function validateState(raw: unknown): AppState {
 /** Bank positions are independent of budget ownership and monthly spending. */
 export const bankAllocationKey = (allocation: { lineId?: string; advanceId?: string; pot?: boolean }) =>
   allocation.pot ? "pot" : allocation.lineId ? `line:${allocation.lineId}` : `advance:${allocation.advanceId}`;
-export function savingsLedgerPositions(state: AppState, throughMonth = state.budget.id) {
+// A return confirmed after closing is posted to the upcoming budget. Live balances
+// include it immediately, while reports explicitly stop at their own month.
+export function savingsLedgerPositions(state: AppState, throughMonth = nextMonth(state.budget.id)) {
   const positions = new Map<string, number>();
   const add = (key: string, amount: number) => positions.set(key, (positions.get(key) ?? 0) + amount);
   const movements = [
@@ -962,10 +969,10 @@ export function savingsLedgerPositions(state: AppState, throughMonth = state.bud
   for (const movement of movements) movement.apply();
   return positions;
 }
-export function savingsPositions(state: AppState, throughMonth = state.budget.id) {
+export function savingsPositions(state: AppState, throughMonth?: string) {
   return new Map([...savingsLedgerPositions(state, throughMonth)].filter(([key]) => key.startsWith("line:")).map(([key, amount]) => [key.slice(5), amount]));
 }
-export function advanceSavingsPositions(state: AppState, throughMonth = state.budget.id) {
+export function advanceSavingsPositions(state: AppState, throughMonth?: string) {
   return new Map([...savingsLedgerPositions(state, throughMonth)].filter(([key]) => key.startsWith("advance:")).map(([key, amount]) => [key.slice(8), amount]));
 }
 export function bankAllocationLabel(state: AppState, allocation: { lineId?: string; advanceId?: string; pot?: boolean }, month = state.budget.id) {
@@ -1003,12 +1010,19 @@ export function bankAccounts(state: AppState) {
     const placed = envelopeFullyFunded(line) && neededCents === 0 && toPlaceCents === 0 && toReturnCents === 0 && line.available > 0 && savedCents > 0;
     return { id: line.id, name: line.name, availableCents: line.available, savedCents, onCheckingCents, toPlaceCents, toReturnCents, pendingCents, estimatedCents, mortgage, placed };
   });
+  const prepared = new Map<string, number>();
+  for (const entry of state.accountTransfers) {
+    if (entry.earlyFor !== nextMonth(state.budget.id)) continue;
+    for (const part of entry.allocations) if (part.advanceId) {
+      prepared.set(part.advanceId, (prepared.get(part.advanceId) ?? 0) + (entry.reversalOf ? -1 : 1) * part.amountCents);
+    }
+  }
   const advances = state.advancePayments.map((advance) => {
     const savedCents = advancePositions.get(advance.id) ?? 0;
     const availableCents = advance.amountCents - sum(state.advanceUses.filter((use) => use.advanceId === advance.id).map((use) => use.amountCents));
     const future = advance.month > state.budget.id;
     const onCheckingCents = future ? Math.max(0, availableCents - savedCents) : 0;
-    const toPlaceCents = future && advance.receivedMonth === state.budget.id ? onCheckingCents : 0;
+    const toPlaceCents = future && advance.receivedMonth === state.budget.id ? Math.max(0, onCheckingCents - (prepared.get(advance.id) ?? 0)) : 0;
     const toReturnCents = future ? Math.max(0, savedCents - availableCents) : savedCents;
     return { ...advance, name: bankAllocationLabel(state, { advanceId: advance.id }), availableCents, savedCents, future, onCheckingCents, toPlaceCents, toReturnCents };
   });
@@ -1034,14 +1048,15 @@ export function savingsRetentionPlan(state: AppState, budget: Budget) {
   const weights = lines.map((line) => sum(line.fundedShares.map((share) => share.amountCents)));
   const amount = Math.min(sum(weights), sum(sources.map((source) => source.saved)));
   // When only part of the advances was parked, leave long-term savings there first.
-  // Assign the mortgage last so it can be returned explicitly in the grouped transfer.
-  const savings = weights.map((weight, i) => isMortgage(lines[i]) ? 0 : weight);
+  // Assign the mortgage and announced debits last, after reserving the long-term funds.
+  const positionsByLine = new Map(bankAccounts({ ...state, budget }).lines.map((line) => [line.id, line]));
+  const savings = weights.map((weight, i) => Math.min(weight, positionsByLine.get(lines[i].id)!.toPlaceCents));
   const retained = Math.min(amount, sum(savings));
   const ids = lines.map((line) => line.id);
   const remaining = retained ? splitAmount(retained, savings, ids) : weights.map(() => 0);
   if (amount > retained) {
-    const mortgage = splitAmount(amount - retained, weights.map((weight, i) => weight - savings[i]), ids);
-    mortgage.forEach((value, i) => { remaining[i] += value; });
+    const payments = splitAmount(amount - retained, weights.map((weight, i) => weight - savings[i]), ids);
+    payments.forEach((value, i) => { remaining[i] += value; });
   }
   const result: { advanceId: string; allocations: { lineId: string; amountCents: number }[] }[] = [];
   for (const source of sources) {
@@ -1075,10 +1090,22 @@ function validateAccountTransfers(state: AppState) {
   const reversed = new Set<string>();
   for (const entry of entries) {
     const budget = budgets.find((budget) => budget.id === entry.month);
-    if (!budget || entry.date.slice(0, 7) !== entry.month || entry.date > today() ||
+    const calendarMonth = entry.date.slice(0, 7);
+    const early = entry.earlyFor;
+    const awaitingOpening = !budget && early === entry.month && state.budget.status === "CLOSED" &&
+      entry.month === nextMonth(state.budget.id) && entry.order > state.budget.closedOrder;
+    if (early && (entry.direction !== (entry.reversalOf ? "TO_SAVINGS" : "TO_CHECKING") ||
+        early !== nextMonth(calendarMonth) || entry.date !== lastDayOfMonth(calendarMonth) ||
+        (entry.month !== calendarMonth && entry.month !== early) ||
+        !budgets.some((b) => b.id === calendarMonth) ||
+        entry.allocations.some((part) => part.advanceId
+          ? !state.advancePayments.some((advance) => advance.id === part.advanceId && advance.month === early)
+          : !budget || budget.id !== early || !part.lineId)))
+      throw new Error("Rapatriement anticipé invalide.");
+    if ((!budget && !awaitingOpening) || (!early && calendarMonth !== entry.month) || entry.date > today() ||
         new Set(entry.allocations.map(bankAllocationKey)).size !== entry.allocations.length ||
         entry.allocations.some((allocation) => allocation.pot ? false : allocation.lineId
-          ? !budget.lines.some((line) => line.id === allocation.lineId)
+          ? !budget?.lines.some((line) => line.id === allocation.lineId)
           : !state.advancePayments.some((advance) => advance.id === allocation.advanceId && advance.receivedMonth <= entry.month && advance.date <= entry.date)))
       throw new Error("Virement rattaché au mauvais mois, à une date future ou à une enveloppe ou avance inconnue.");
     if (entry.reversalOf) {
@@ -1103,7 +1130,9 @@ function validateAccountTransfers(state: AppState) {
     ...budgets.flatMap((budget) => budget.potTransfers.filter((entry) => (entry.savingsCents ?? 0) > 0).map((entry) => ({ date: entry.date, order: entry.order, deltas: [
       { key: "pot", amount: -entry.savingsCents! }, { key: `line:${entry.lineId}`, amount: entry.savingsCents! },
     ] }))),
-    ...entries.map((entry) => ({ date: entry.date, order: entry.order, deltas: entry.allocations.map((allocation) => ({ key: bankAllocationKey(allocation), amount: (entry.direction === "TO_SAVINGS" ? 1 : -1) * allocation.amountCents })) })),
+    // At the boundary, apply allocations in budget order (before or after the opening
+    // assignments), retaining the actual bank date in the journal.
+    ...entries.map((entry) => ({ date: entry.earlyFor === entry.month ? `${entry.month}-01` : entry.date, order: entry.order, deltas: entry.allocations.map((allocation) => ({ key: bankAllocationKey(allocation), amount: (entry.direction === "TO_SAVINGS" ? 1 : -1) * allocation.amountCents })) })),
     ...assignments.map((entry) => ({ date: entry.date, order: entry.order, deltas: [
       { key: `advance:${entry.advanceId}`, amount: -sum(entry.allocations.map((allocation) => allocation.amountCents)) },
       ...entry.allocations.map((allocation) => ({ key: `line:${allocation.lineId}`, amount: allocation.amountCents })),
