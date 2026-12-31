@@ -565,10 +565,15 @@ export function removeAdvanceUse(s: AppState, id: string) {
 export function startNextMonth(s: AppState) {
   if (s.budget.status !== "CLOSED")
     throw new Error("Clôturez le mois en cours avant de préparer le suivant.");
+  return validateState(projectNextMonth(s));
+}
+
+/** Uncommitted projection shared by the bank preview and manual opening. */
+export function projectNextMonth(s: AppState) {
   const month = nextMonth(s.budget.id);
   const members = membersForMonth(s, month);
   const summary = budgetSummary(s.budget);
-  return validateState(assignSavingsAtMonthOpen({
+  return assignSavingsAtMonthOpen({
     ...s,
     archivedBudgets: [...s.archivedBudgets, s.budget],
     budget: {
@@ -606,7 +611,7 @@ export function startNextMonth(s: AppState) {
       closedPotCents: 0,
       closedOrder: 0,
     },
-  }));
+  });
 }
 export function savePotIncome(s: AppState, input: Omit<PotIncome, "order" | "month">) {
   active(s);

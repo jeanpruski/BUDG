@@ -178,6 +178,9 @@ export type ExpenseGroup = BudgetLine["expenseGroup"];
 export type LineKind = BudgetLine["kind"];
 export const keepsReserve = (line: Pick<BudgetLine, "kind" | "carryRemainder">) =>
   line.kind === "RESERVE" || !!line.carryRemainder;
+// The built-in mortgage can carry a buffer while its monthly instalment is paid by card account.
+export const isMortgage = (line: Pick<BudgetLine, "id" | "name" | "expenseGroup">) =>
+  line.expenseGroup === "HOUSING" && (line.id === "credit" || /^(pr[eê]t|cr[eé]dit) immobilier$/i.test(line.name.trim()));
 export function envelopeFullyFunded(line: ReturnType<typeof budgetSummary>["lines"][number]) {
   return line.funded >= Math.max(line.capacity, line.spent) && line.fundedShares.every((share) =>
     share.amountCents >= (line.shares.find((planned) => planned.memberId === share.memberId)?.amountCents ?? 0));
@@ -989,10 +992,16 @@ export function bankAccounts(state: AppState) {
     const savedCents = positions.get(line.id) ?? 0;
     const pendingCents = sum(state.scheduledExpenses.filter((entry) => entry.month === state.budget.id && entry.lineId === line.id).map((entry) => entry.amountCents));
     const onCheckingCents = Math.max(0, line.available - savedCents);
-    const toPlaceCents = keepsReserve(line) ? Math.max(0, onCheckingCents - pendingCents) : 0;
-    const toReturnCents = Math.min(savedCents, Math.max(0, savedCents - Math.max(0, line.available), pendingCents - onCheckingCents));
-    const placed = envelopeFullyFunded(line) && pendingCents === 0 && toPlaceCents === 0 && toReturnCents === 0 && line.available > 0 && savedCents > 0;
-    return { id: line.id, name: line.name, availableCents: line.available, savedCents, onCheckingCents, toPlaceCents, toReturnCents, pendingCents, placed };
+    const mortgage = isMortgage(line);
+    // A real debit or a bank forecast replaces the estimate. Never count the same instalment twice.
+    const estimatedCents = mortgage && state.budget.status === "ACTIVE" && !envelopeMonthFinished(line) && !line.spent && !pendingCents
+      ? Math.min(line.plannedCents, sum(line.fundedShares.map((share) => share.amountCents))) : 0;
+    const neededCents = pendingCents + estimatedCents;
+    const targetSavings = Math.max(0, line.available - neededCents);
+    const toPlaceCents = keepsReserve(line) ? Math.max(0, targetSavings - savedCents) : 0;
+    const toReturnCents = Math.max(0, savedCents - targetSavings);
+    const placed = envelopeFullyFunded(line) && neededCents === 0 && toPlaceCents === 0 && toReturnCents === 0 && line.available > 0 && savedCents > 0;
+    return { id: line.id, name: line.name, availableCents: line.available, savedCents, onCheckingCents, toPlaceCents, toReturnCents, pendingCents, estimatedCents, mortgage, placed };
   });
   const advances = state.advancePayments.map((advance) => {
     const savedCents = advancePositions.get(advance.id) ?? 0;
@@ -1010,6 +1019,7 @@ export function bankAccounts(state: AppState) {
     advancesOnCheckingCents, totalCents, lines, advances,
     reserveToPlaceCents: sum(lines.map((line) => line.toPlaceCents)), advanceToPlaceCents: sum(advances.map((advance) => advance.toPlaceCents)),
     toPlaceCents: pot.toPlaceCents + sum(lines.map((line) => line.toPlaceCents)) + sum(advances.map((advance) => advance.toPlaceCents)),
+    mortgageReturnCents: sum(lines.filter((line) => line.mortgage).map((line) => line.toReturnCents)),
     toReturnCents: pot.toReturnCents + sum(lines.map((line) => line.toReturnCents)) + sum(advances.map((advance) => advance.toReturnCents)) };
 }
 export type ReserveBankPosition = ReturnType<typeof bankAccounts>["lines"][number];
@@ -1023,7 +1033,16 @@ export function savingsRetentionPlan(state: AppState, budget: Budget) {
     .map((advance) => ({ ...advance, saved: Math.min(positions.get(advance.id) ?? 0, advance.availableCents) }));
   const weights = lines.map((line) => sum(line.fundedShares.map((share) => share.amountCents)));
   const amount = Math.min(sum(weights), sum(sources.map((source) => source.saved)));
-  const remaining = amount > 0 ? splitAmount(amount, weights, lines.map((line) => line.id)) : weights.map(() => 0);
+  // When only part of the advances was parked, leave long-term savings there first.
+  // Assign the mortgage last so it can be returned explicitly in the grouped transfer.
+  const savings = weights.map((weight, i) => isMortgage(lines[i]) ? 0 : weight);
+  const retained = Math.min(amount, sum(savings));
+  const ids = lines.map((line) => line.id);
+  const remaining = retained ? splitAmount(retained, savings, ids) : weights.map(() => 0);
+  if (amount > retained) {
+    const mortgage = splitAmount(amount - retained, weights.map((weight, i) => weight - savings[i]), ids);
+    mortgage.forEach((value, i) => { remaining[i] += value; });
+  }
   const result: { advanceId: string; allocations: { lineId: string; amountCents: number }[] }[] = [];
   for (const source of sources) {
     let available = source.saved;

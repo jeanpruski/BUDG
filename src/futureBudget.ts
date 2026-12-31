@@ -1,5 +1,5 @@
-import { AppState, advanceSummary, amountForMonth, nextMonth, sharesFor, paymentsFromAdvances, bankAccounts, savingsRetentionPlan, budgetSummary, keepsReserve } from "./domain";
-import { membersForMonth } from "./store";
+import { AppState, advanceSummary, advanceSavingsPositions, amountForMonth, nextMonth, sharesFor, bankAccounts, savingsPositions, isMortgage, keepsReserve } from "./domain";
+import { membersForMonth, projectNextMonth } from "./store";
 
 /** Plans stay separate from actual receipts and never change the current month. */
 export function nextMonthForecast(state: AppState) {
@@ -25,8 +25,8 @@ export function nextMonthForecast(state: AppState) {
     scheduledExpenses: state.scheduledExpenses.filter((entry) => entry.month === month),
     preparedIncomes: state.incomeHistory.some((income) => income.effectiveFrom === month),
     plannedCents: lines.reduce((sum, line) => sum + line.plannedCents, 0),
-    plannedPaymentsCents: lines.filter((line) => line.kind !== "RESERVE").reduce((sum, line) => sum + line.plannedCents, 0),
-    plannedReservesCents: lines.filter((line) => line.kind === "RESERVE").reduce((sum, line) => sum + line.plannedCents, 0),
+    plannedPaymentsCents: lines.filter((line) => line.kind !== "RESERVE" || isMortgage(line)).reduce((sum, line) => sum + line.plannedCents, 0),
+    plannedReservesCents: lines.filter((line) => line.kind === "RESERVE" && !isMortgage(line)).reduce((sum, line) => sum + line.plannedCents, 0),
     remainingCents: members.reduce((sum, member) => sum + member.remainingCents, 0),
   };
 }
@@ -34,18 +34,21 @@ export function nextMonthForecast(state: AppState) {
 
 /** A preview only: no bank transfer or savings reassignment is recorded here. */
 export function nextMonthBankPlan(state: AppState) {
-  const forecast = nextMonthForecast(state), accounts = bankAccounts(state);
-  const currentLines = budgetSummary(state.budget).lines;
-  const projectedLines = forecast.lines.map((line) => ({ ...line, carryRemainder: line.kind === "FIXED" && line.carryRemainder ? currentLines.some((current) => current.id === line.id && (current.reservedShares.some((amount) => amount > 0) || current.reservedPotCents > 0)) : undefined }));
-  const budget = { ...state.budget, id: forecast.month, status: "ACTIVE" as const, members: forecast.members,
-    lines: projectedLines, payments: paymentsFromAdvances(state, forecast.month), expenses: [], potTransfers: [], billClosures: [],
-    refunds: [], closedPotCents: 0, closedOrder: 0 };
-  const allocations = savingsRetentionPlan(state, budget);
-  const retainedCents = allocations.reduce((sum, entry) => sum + entry.allocations.reduce((total, allocation) => total + allocation.amountCents, 0), 0);
-  const parkedCents = accounts.advances.filter((advance) => advance.month === forecast.month).reduce((sum, advance) => sum + advance.savedCents, 0);
-  return { month: forecast.month, parkedCents, retainedCents, toReturnCents: parkedCents - retainedCents,
+  const forecast = nextMonthForecast(state);
+  const projected = projectNextMonth(state);
+  const accounts = bankAccounts(projected);
+  const previous = savingsPositions(state);
+  const parked = advanceSavingsPositions(state);
+  const parkedCents = forecast.advances.payments.reduce((total, advance) => total + (parked.get(advance.id) ?? 0), 0);
+  // Only count new provisions still on savings after the suggested return.
+  const retainedCents = accounts.lines.reduce((total, line) => total + Math.max(0,
+    line.savedCents - line.toReturnCents - (previous.get(line.id) ?? 0)
+  ), 0);
+  const plannedReservesCents = projected.budget.lines.filter((line) => keepsReserve(line) && !isMortgage(line))
+    .reduce((sum, line) => sum + line.plannedCents, 0);
+  return { month: forecast.month, parkedCents, retainedCents, toReturnCents: accounts.toReturnCents,
+    mortgageReturnCents: accounts.mortgageReturnCents,
     remainingCents: forecast.remainingCents, receivedCents: forecast.advances.availableCents,
-    plannedPaymentsCents: projectedLines.filter((line) => !keepsReserve(line)).reduce((sum, line) => sum + line.plannedCents, 0),
-    plannedReservesCents: projectedLines.filter(keepsReserve).reduce((sum, line) => sum + line.plannedCents, 0),
+    plannedPaymentsCents: forecast.plannedCents - plannedReservesCents, plannedReservesCents,
     preparedIncomes: forecast.preparedIncomes };
 }

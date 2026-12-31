@@ -1,7 +1,19 @@
 import { useId, useState } from "react";
-import { AccountTransfer, AppState, bankAccounts, bankAllocationKey, euro, parseMoney, today } from "./domain";
+import { AccountTransfer, AppState, bankAccounts, bankAllocationKey, euro, monthLabel, parseMoney, today } from "./domain";
 import { Form } from "./ui";
 import "./bank-accounts.css";
+
+export function ReturnSummary({ accounts, month }: {
+  accounts: Pick<ReturnType<typeof bankAccounts>, "toReturnCents" | "mortgageReturnCents">;
+  month: string;
+}) {
+  if (!accounts.toReturnCents) return null;
+  return <div className="bank-return-summary" aria-live="polite">
+    <span>Livret → Compte carte · {monthLabel(month)}</span>
+    <strong>{euro(accounts.toReturnCents)} à rapatrier</strong>
+    {accounts.mortgageReturnCents > 0 && <span>dont {euro(accounts.mortgageReturnCents)} pour le prêt immobilier</span>}
+  </div>;
+}
 
 export function BankTransferForm({ state, lineId, potOnly = false, direction, busy, submit }: {
   state: AppState; lineId?: string; potOnly?: boolean; direction: AccountTransfer["direction"]; busy: boolean;
@@ -13,6 +25,7 @@ export function BankTransferForm({ state, lineId, potOnly = false, direction, bu
     ...(!lineId && !potOnly ? accounts.advances.map((advance) => ({ ...advance, allocation: { advanceId: advance.id } })) : []),
     ...(!lineId ? [{ ...accounts.pot, allocation: { pot: true as const } }] : []),
   ].filter((entry) => (!lineId || entry.id === lineId) && (depositing ? entry.toPlaceCents > 0 : entry.savedCents > 0))
+    .sort((a, b) => depositing ? 0 : b.toReturnCents - a.toReturnCents)
     .map((entry) => ({ ...entry, key: bankAllocationKey(entry.allocation) }));
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(entries.map((entry) =>
     [entry.key, ((depositing ? entry.toPlaceCents : (entry.toReturnCents || (lineId || potOnly ? entry.savedCents : 0))) / 100).toFixed(2)])));
@@ -29,7 +42,13 @@ export function BankTransferForm({ state, lineId, potOnly = false, direction, bu
     } catch { error = "Saisissez des montants valides, avec deux décimales maximum."; }
   }
   if (depositing && amountCents > accounts.checkingCents) error = "Le montant dépasse le solde du compte carte.";
+  const groupedReturn = !depositing && !lineId && !potOnly && accounts.toReturnCents > 0;
+  if (month > today().slice(0, 7)) return <div className="bank-transfer-form">
+    {groupedReturn && <ReturnSummary accounts={accounts} month={month} />}
+    <p>Vous pourrez confirmer ce virement à partir du 1er {monthLabel(month)} dans <strong>Vue d’ensemble → Virements à faire</strong>.</p>
+  </div>;
   return <div className="bank-transfer-form">
+    {groupedReturn && <ReturnSummary accounts={accounts} month={month} />}
     <p>{depositing ? "Faites le virement dans votre banque, puis confirmez ici la répartition entre vos réserves, vos avances du mois prochain et votre pot commun." : "Virez la somme du livret vers le compte carte dans votre banque, puis confirmez ici. Vous pourrez ensuite saisir la dépense normalement."}</p>
     <Form busy={busy} canSubmit={confirmed && !error && amountCents > 0 && state.budget.status === "ACTIVE"} submit={submit} button="Confirmer le virement effectué">
       <div className="bank-allocations">{entries.map((line) => <label className="field bank-allocation" key={line.key}>

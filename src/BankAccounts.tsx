@@ -12,7 +12,8 @@ export function ReserveBankPanel({ budget, position, actions, readOnly = false }
   return <div className="reserve-bank-panel">
     <div className="reserve-bank-heading"><Landmark size={18} aria-hidden="true" /><strong>{position.placed ? "Mis de côté" : "Votre réserve"}</strong>{position.placed && <CheckCircle2 size={17} aria-hidden="true" />}</div>
     <dl><div><dt>Sur le livret</dt><dd>{euro(position.savedCents)}</dd></div><div><dt>Encore sur le compte carte</dt><dd>{euro(position.onCheckingCents)}</dd></div></dl>
-    {position.toReturnCents > 0 && <p className="bank-return-note">{euro(position.toReturnCents)} à rapatrier pour les dépenses payées ou prévues.</p>}
+    {position.toReturnCents > 0 && <p className="bank-return-note">{euro(position.toReturnCents)} à rapatrier pour {position.mortgage ? "le prêt immobilier" : "les dépenses payées ou prévues"}.</p>}
+    {position.estimatedCents > 0 && <p className="bank-note">Mensualité estimée à {euro(position.estimatedCents)} d’après la provision financée. Saisissez le prélèvement prévu pour préciser le montant.</p>}
     {editable && <div className="reserve-bank-actions">
       {position.toPlaceCents > 0 && actions.accountTransfer && <button type="button" className="primary full" onClick={() => actions.accountTransfer?.("TO_SAVINGS", position.id)}><ArrowUpRight size={17} aria-hidden="true" />Mettre de côté sur le livret</button>}
       {position.savedCents > 0 && actions.accountTransfer && <button type="button" className="secondary full" onClick={() => actions.accountTransfer?.("TO_CHECKING", position.id)}><ArrowDownLeft size={17} aria-hidden="true" />Rapatrier sur le compte carte</button>}
@@ -61,15 +62,15 @@ export function BankAccounts({ state, actions, readOnly = false }: { state: AppS
           <p>{euro(accounts.reserveToPlaceCents)} de réserves · {euro(accounts.advanceToPlaceCents)} d’avances · {euro(accounts.pot.toPlaceCents)} de pot commun</p></div><strong>{euro(accounts.toPlaceCents)}</strong>
           {editable && actions?.accountTransfer && <button type="button" className="primary" onClick={() => actions.accountTransfer?.("TO_SAVINGS")}>Placer sur le livret</button>}</div>}
         {accounts.toReturnCents > 0 && <div className="bank-plan-operation bank-plan-return"><span className="bank-plan-icon"><ArrowDownLeft size={20} aria-hidden="true" /></span><div><h3>Livret → Compte carte</h3>
-          <p>Pour les dépenses du mois et les paiements prévus</p></div><strong>{euro(accounts.toReturnCents)}</strong>
+          <p>{accounts.mortgageReturnCents > 0 ? `Dont ${euro(accounts.mortgageReturnCents)} pour le prêt immobilier` : "Pour les dépenses du mois et les paiements prévus"}</p></div><strong>{euro(accounts.toReturnCents)}</strong>
           {editable && actions?.accountTransfer && <button type="button" className="primary" onClick={() => actions.accountTransfer?.("TO_CHECKING")}>Rapatrier vers le compte carte</button>}</div>}
       </div>}
       <div className="bank-plan-next"><div className="bank-plan-next-heading"><h3>À l’ouverture de {monthLabel(future.month)}</h3><span>Selon les avances déjà reçues et placées</span></div>
         <p className="bank-plan-budget">Budget prévu : {euro(future.plannedPaymentsCents)} pour le courant · {euro(future.plannedReservesCents)} de nouvelles réserves.</p>
-        <dl><div><dt>À rapatrier pour le compte carte</dt><dd>{euro(future.toReturnCents)}</dd></div>
+        <dl><div><dt>À rapatrier pour le compte carte</dt><dd>{euro(future.toReturnCents)}{future.mortgageReturnCents > 0 && <small>dont {euro(future.mortgageReturnCents)} pour le prêt immobilier</small>}</dd></div>
           <div><dt>À laisser pour les nouvelles réserves</dt><dd>{euro(future.retainedCents)}</dd></div>
           <div><dt>Encore à verser pour ce mois</dt><dd>{euro(future.remainingCents)}</dd></div></dl>
-        <p>La part des nouvelles réserves restera sur le livret et sera affectée aux enveloppes à l’ouverture du mois. Les réserves déjà accumulées restent en plus.</p>
+        <p>Les nouvelles réserves s’ajoutent aux sommes déjà sur le livret. Le montant à rapatrier tient compte des prélèvements prévus et de l’argent déjà sur le compte carte.</p>
       </div>
       {editable && actions?.accountTransfer && accounts.savingsCents > 0 && accounts.toReturnCents === 0 && <button type="button" className="text-button bank-other-transfer" onClick={() => actions.accountTransfer?.("TO_CHECKING")}>Rapatrier un autre montant</button>}
       {editable && (accounts.toPlaceCents > 0 || accounts.toReturnCents > 0) && <p className="bank-note">Effectuez les virements dans votre banque, puis confirmez-les dans BUDG.</p>}

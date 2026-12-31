@@ -9,6 +9,7 @@ import {
   ScheduledExpense,
   amountForMonth,
   Payment,
+  bankAccounts,
   budgetSummary,
   euro,
   nextMonth,
@@ -18,7 +19,8 @@ import {
 } from "./domain";
 import { nextMonthForecast } from "./futureBudget";
 import { monthlyIncomePreview } from "./monthlyIncome";
-import { membersForMonth } from "./store";
+import { confirmMonthlyIncomes, membersForMonth } from "./store";
+import { ReturnSummary } from "./BankTransferForm";
 import { Field, Form } from "./ui";
 
 export function HouseholdForm({
@@ -260,11 +262,15 @@ export function MonthlyIncomeForm({
   const members = current ? state.budget.members : membersForMonth(state, month);
   const [values, setValues] = useState(() => members.map((member) => String(member.incomeCents / 100)));
   let preview: ReturnType<typeof monthlyIncomePreview> = [];
+  let openingAccounts: ReturnType<typeof bankAccounts> | undefined;
   let previewError = "";
   try {
     const incomes = state.members.map((member) => parseMoney(values[members.findIndex((m) => m.id === member.id)], true));
     if (!incomes.some((income) => income > 0)) throw new Error("Renseignez au moins un salaire positif.");
     preview = monthlyIncomePreview(state, incomes, current);
+    if (mode === "open" && state.budget.status === "CLOSED") {
+      openingAccounts = bankAccounts(confirmMonthlyIncomes(state, incomes));
+    }
   } catch (error) {
     previewError = error instanceof Error ? error.message : "Vérifiez les salaires saisis.";
   }
@@ -275,6 +281,10 @@ export function MonthlyIncomeForm({
       submit={submit}
       button={current ? "Enregistrer et recalculer" : mode === "schedule" ? "Enregistrer pour le mois prochain" : `Confirmer et ouvrir ${monthLabel(month)}`}
     >
+      {openingAccounts && openingAccounts.toReturnCents > 0 && <div>
+        <ReturnSummary accounts={openingAccounts} month={month} />
+        <p className="hint">Après confirmation des salaires, BUDG proposera le virement prérempli. Aucun argent ne sera déplacé automatiquement.</p>
+      </div>}
       <p>
         {current
           ? `Saisissez les salaires nets réellement reçus pour ${monthLabel(month)}, centimes compris.`

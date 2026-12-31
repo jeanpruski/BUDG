@@ -1,5 +1,6 @@
 import { PotIncomeForm } from "./PotIncomeForm";
 import { BankTransferForm } from "./BankTransferForm";
+import { nextMonthBankPlan } from "./futureBudget";
 import { saveAccountTransfer, reverseAccountTransfer } from "./bankTransfers";
 import { MonthProgress } from "./MonthProgress";
 import { AuthenticationGate, SessionControls } from "./auth";
@@ -50,6 +51,7 @@ import {
   PotExpense,
   PotIncome,
   potSummary,
+  bankAccounts,
   budgetSummary,
   euro,
   monthLabel,
@@ -1053,7 +1055,11 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
                       ? "Salaires du prochain mois enregistrés."
                       : "Salaires confirmés et nouveau mois préparé.",
                 ).then((ok) => {
-                  if (ok && dialog.mode === "open") setView("budget");
+                  if (ok && dialog.mode === "open" && current.current) {
+                    const needsReturn = bankAccounts(current.current).toReturnCents > 0;
+                    setView(needsReturn ? "dashboard" : "budget");
+                    if (needsReturn) actions.accountTransfer?.("TO_CHECKING");
+                  }
                 });
               })
             }
@@ -1108,7 +1114,11 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
                 closeMonth,
                 "Mois clôturé. Le surplus a rejoint votre pot commun.",
               ).then((ok) => {
-                if (ok) setView("pot");
+                if (!ok || !current.current) return;
+                if (nextMonthBankPlan(current.current).toReturnCents > 0) {
+                  setView("budget");
+                  actions.next();
+                } else setView("pot");
               });
             }}
           >

@@ -20,3 +20,33 @@
 
 .pot-income-form>p,.pot-bank-panel>div>p{font-size:.86rem;color:#687b6d;line-height:1.6}.pot-bank-panel{display:grid;gap:1rem;margin-bottom:1.2rem}.pot-bank-panel h2{margin-bottom:.4rem}.pot-bank-panel p{margin-bottom:0}.pot-bank-panel dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:0}.pot-bank-panel dl>div{display:block;padding:1rem;background:#edf5ed;border-radius:12px}.pot-bank-panel dt{font-size:.8rem;color:#647b69}.pot-bank-panel dd{margin:.5rem 0 0;font-size:1.4rem;font-weight:600;letter-spacing:-.6px}.pot-income-form .bank-confirm{margin-top:1rem}.pot-bank-panel .bank-accounts-actions>button{font-size:.8rem}.pot-movement-actions{flex-wrap:wrap}
 @media(max-width:600px){.pot-bank-panel dl{gap:.65rem}.pot-bank-panel dl>div{padding:.8rem}.pot-bank-panel dd{font-size:1.15rem}.pot-bank-panel .bank-accounts-actions>button{width:100%}.pot-movement-actions>button{width:100%;flex:1 1 100%}}
+
+.bank-return-summary {
+  display: grid;
+  gap: .35rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid #d5e5d7;
+  border-radius: 14px;
+  background: linear-gradient(115deg, #e6f3eb, #f7f8ee);
+  color: #295442;
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.bank-return-summary strong {
+  font-size: 1.3rem;
+  letter-spacing: -.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bank-plan-next dd small {
+  display: block;
+  margin-top: .35rem;
+  color: #476b54;
+  letter-spacing: normal;
+  font-size: .75rem;
+  font-weight: 500;
+  white-space: normal;
+}
+@media (max-width:760px) {
+  .bank-plan-next dd { text-align: right }
+  .bank-plan-next dd small { max-width: 9rem }
+}
