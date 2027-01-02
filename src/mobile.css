@@ -10,8 +10,59 @@
 }
 
 @media (max-width: 760px) {
+  .app-shell {
+    /* Keep touch targets above the month progress strip and the iOS home indicator. */
+    --nav-inset: max(18px, env(safe-area-inset-bottom));
+    --nav-height: calc(60px + var(--nav-inset));
+  }
   .app-shell > main {
-    padding: 16px 12px 28px;
+    padding: 16px 12px calc(var(--nav-height) + 18px);
+  }
+  .app-shell main .toast {
+    bottom: calc(var(--nav-height) + 10px);
+  }
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    height: var(--nav-height);
+    margin: 0;
+    padding: 5px 6px var(--nav-inset);
+    overflow: visible;
+    background: #fffffcf5;
+    backdrop-filter: blur(18px);
+    border-top: 1px solid #dfe6dc;
+    box-shadow: 0 -4px 18px #193e3209;
+  }
+  .mobile-bottom-nav button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 0;
+    min-width: 0;
+    border-radius: 13px;
+    font-size: clamp(10px, 2.85vw, 12px);
+    font-weight: 500;
+    line-height: 1.2;
+    color: #53665b;
+    background: transparent;
+    outline-offset: -2px;
+  }
+  .mobile-bottom-nav button svg,
+  .mobile-bottom-nav button:hover svg {
+    width: 21px;
+    opacity: 1;
+    transform: none;
+  }
+  .mobile-bottom-nav button:is([aria-current], [aria-expanded="true"], :active) {
+    background: #e8f1e8;
+    color: #174b37;
+    font-weight: 650;
+  }
+  .mobile-bottom-nav button[aria-current] svg {
+    stroke-width: 2;
   }
   .app-shell main > header {
     min-height: 0;
@@ -37,10 +88,6 @@
   .mobile-brand {
     font-size: 21px;
     min-height: 42px;
-  }
-  .mobile-menu-toggle {
-    width: 42px;
-    height: 42px;
   }
   .panel {
     padding: 14px;

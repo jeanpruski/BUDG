@@ -1,53 +1,55 @@
 import { BrandMark } from "./BrandMark";
-import { useEffect, useRef, useState, ReactNode } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Ellipsis, X } from "lucide-react";
+import { moreNavigation, primaryNavigation, type View } from "./navigation";
 
-export function MobileMenu({
-  children,
-  home,
-  footer,
-}: {
-  children: (close: () => void) => ReactNode;
-  home: () => void;
+export function MobileMenu({ view, navigate, footer }: {
+  view: View;
+  navigate: (view: View) => void;
   footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const inMore = moreNavigation.some(([id]) => id === view);
+
   useEffect(() => {
     if (!open) return;
     const panel = dialog.current!;
     panel.showModal();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const desktop = window.matchMedia("(min-width: 761px)");
-    const resize = () => {
-      if (desktop.matches) setOpen(false);
-    };
-    desktop.addEventListener("change", resize);
     return () => {
       panel.close();
       document.body.style.overflow = previous;
-      desktop.removeEventListener("change", resize);
     };
   }, [open]);
+
+  function select(id: View) {
+    setOpen(false);
+    navigate(id);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
   return (
-    <div className="mobile-topbar">
-      <button
-        className="mobile-brand"
-        onClick={home}
-        aria-label="BUDG — accueil"
-      >
-        <BrandMark /> <strong>BUDG</strong>
-      </button>
-      <button
-        className="mobile-menu-toggle"
-        aria-label="Ouvrir le menu"
-        aria-expanded={open}
-        aria-controls="mobile-navigation"
-        onClick={() => setOpen(true)}
-      >
-        <Menu size={24} />
-      </button>
+    <>
+      <div className="mobile-topbar">
+        <button type="button" className="mobile-brand" onClick={() => select("budget")} aria-label="BUDG — accueil">
+          <BrandMark /> <strong>BUDG</strong>
+        </button>
+      </div>
+      <nav className="mobile-bottom-nav" aria-label="Navigation mobile">
+        {primaryNavigation.map(([id, title, Icon]) => (
+          <button type="button" key={id} aria-current={view === id ? "page" : undefined} onClick={() => select(id)}>
+            <Icon size={21} aria-hidden="true" />
+            <span>{title}</span>
+          </button>
+        ))}
+        <button type="button" aria-expanded={open} aria-haspopup="dialog" aria-controls="mobile-navigation"
+          aria-current={inMore && !open ? "true" : undefined} onClick={() => setOpen(true)}>
+          <Ellipsis size={21} aria-hidden="true" />
+          <span>Plus</span>
+        </button>
+      </nav>
       <dialog
         ref={dialog}
         id="mobile-navigation"
@@ -58,33 +60,29 @@ export function MobileMenu({
           setOpen(false);
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget) {
-            const box = event.currentTarget.getBoundingClientRect();
-            if (
-              event.clientX < box.left ||
-              event.clientX > box.right ||
-              event.clientY < box.top ||
-              event.clientY > box.bottom
-            )
-              setOpen(false);
-          }
+          if (event.target !== event.currentTarget) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < box.left || event.clientX > box.right ||
+              event.clientY < box.top || event.clientY > box.bottom) setOpen(false);
         }}
       >
         <div className="mobile-drawer-heading">
-          <h2 id="mobile-menu-title">Votre espace</h2>
-          <button
-            className="mobile-menu-toggle"
-            aria-label="Fermer le menu"
-            onClick={() => setOpen(false)}
-          >
-            <X size={24} />
+          <h2 id="mobile-menu-title">Plus</h2>
+          <button type="button" className="mobile-menu-toggle" aria-label="Fermer le menu" onClick={() => setOpen(false)}>
+            <X size={21} aria-hidden="true" />
           </button>
         </div>
-        <nav aria-label="Navigation mobile">
-          {children(() => setOpen(false))}
+        <nav aria-label="Autres pages">
+          {moreNavigation.map(([id, title, Icon]) => (
+            <button type="button" key={id} className={view === id ? "active" : ""}
+              aria-current={view === id ? "page" : undefined} onClick={() => select(id)}>
+              <Icon size={20} aria-hidden="true" />
+              <span>{title}</span>
+            </button>
+          ))}
         </nav>
         {footer && <div className="mobile-drawer-footer">{footer}</div>}
       </dialog>
-    </div>
+    </>
   );
 }

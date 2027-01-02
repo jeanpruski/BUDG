@@ -8,6 +8,7 @@ import { BrandMark } from "./BrandMark";
 import { BACKUP_WARNING_EVENT, RemoteUser, serverStorageMode } from "./remote";
 import { readAllocation } from "./AllocationFields";
 import { MobileMenu } from "./MobileMenu";
+import { navigation, type View } from "./navigation";
 import { MonthClosing } from "./MonthClosing";
 import { MonthlyIncomePanel } from "./MonthlyIncomePanel";
 import { FutureBudgetPanel } from "./FutureBudgetPanel";
@@ -28,16 +29,11 @@ import {
 } from "./forms";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   LockKeyhole,
   Sparkles,
   CheckCircle2,
   Download,
-  History as HistoryIcon,
-  Home,
   Plus,
-  Settings,
-  Users,
   WalletCards,
 } from "lucide-react";
 import {
@@ -108,13 +104,6 @@ import {
 } from "./screens";
 import { Field, Form, Metric, Modal } from "./ui";
 
-type View =
-  | "dashboard"
-  | "budget"
-  | "payments"
-  | "pot"
-  | "history"
-  | "settings";
 type Dialog =
   | { type: "earlyReturn" }
   | { type: "accountTransfer"; direction: "TO_SAVINGS" | "TO_CHECKING"; lineId?: string; potOnly?: boolean }
@@ -138,14 +127,6 @@ type Dialog =
       action: (s: AppState) => AppState;
       intent?: "restore";
     };
-const navigation = [
-  ["budget", "Enveloppes", WalletCards],
-  ["dashboard", "Vue d’ensemble", Home],
-  ["payments", "Versements", Users],
-  ["pot", "Pot commun", ArrowRight],
-  ["history", "Historique", HistoryIcon],
-  ["settings", "Paramètres", Settings],
-] as const;
 const errorMessage = (error: unknown) =>
   error instanceof Error
     ? error.name === "ZodError"
@@ -452,27 +433,13 @@ function BudgetApp({ user, logout }: { user?: RemoteUser; logout?: () => void })
   ) : null;
   return (
     <div className="app-shell">
-      <MobileMenu
-        home={() => go("budget")}
-        footer={user && logout ? <SessionControls user={user} signOut={logout} /> : undefined}
-      >
-        {(close) =>
-          navigation.map(([id, title, Icon]) => (
-            <button
-              key={id}
-              className={view === id ? "active" : ""}
-              aria-current={view === id ? "page" : undefined}
-              onClick={() => {
-                go(id);
-                close();
-              }}
-            >
-              <Icon size={20} />
-              <span>{title}</span>
-            </button>
-          ))
-        }
-      </MobileMenu>
+      {!desktopLayout && (
+        <MobileMenu
+          view={view}
+          navigate={go}
+          footer={user && logout ? <SessionControls user={user} signOut={logout} /> : undefined}
+        />
+      )}
       <aside>
         <a
           className="logo"
